@@ -1,0 +1,48 @@
+/*
+ * Окно плеера: только видео на чёрном фоне.
+ * Никаких элементов управления, текста и курсора.
+ */
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  cursor: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  overflow: hidden;
+}
+
+/* Оба элемента всегда в сцене: переключение слоёв не даёт чёрного кадра. */
+#stage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+  pointer-events: none;
+}
+
+#blackout {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  z-index: 10;
+  display: none;
+}
+
+/* В оконном режиме (не полноэкранном) окно можно перетащить за любую область. */
+body.windowed #stage {
+  -webkit-app-region: drag;
+}

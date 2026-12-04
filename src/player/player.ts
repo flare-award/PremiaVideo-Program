@@ -1,0 +1,121 @@
+/**
+ * Окно плеера (основной монитор).
+ * Здесь живёт единственный видеоплеер и музыка; пульт только отправляет команды.
+ */
+
+import { CH, type FlareBridge } from '../shared/ipc';
+import type { PlayerWindowState } from '../shared/types';
+import { PlaybackEngine } from './engine/PlaybackEngine';
+import './player.css';
+
+declare global {
+  interface Window {
+    __FLARE_PLAYER__?: PlaybackEngine['debug'];
+  }
+}
+
+const bridge = window.flare;
+
+function logError(scope: string, e: unknown): void {
+  try {
+    bridge.log('error', `[player:${scope}] ${e instanceof Error ? e.message : String(e)}`, e instanceof Error ? e.stack : undefined);
+  } catch {
+    // ignore
+  }
+}
+
+async function main(): Promise<void> {
+  const boot = await bridge.getBootstrap('player');
+  const stage = document.getElementById('stage');
+  const blackout = document.getElementById('blackout');
+  const videoA = document.getElementById('video-a') as HTMLVideoElement | null;
+  const videoB = document.getElementById('video-b') as HTMLVideoElement | null;
+  if (!stage || !blackout || !videoA || !videoB) throw new Error('Разметка окна плеера повреждена');
+
+  let playerState: PlayerWindowState = boot.player;
+  const applyWindowMode = (): void => {
+    document.body.classList.toggle('windowed', !playerState.fullscreen);
+  };
+  applyWindowMode();
+
+  const engine = new PlaybackEngine({
+    stage,
+    blackout,
+    videos: [videoA, videoB],
+    bridge: {
+      sendTelemetry: (telemetry) => bridge.sendTelemetry(telemetry),
+      sendPreview: (frame) => bridge.sendPreview(frame),
+      sendEvent: (event) => bridge.sendEvent(event),
+      log: (level, message, meta) => bridge.log(level, message, meta),
+    },
+    project: boot.project,
+    session: boot.session,
+  });
+  window.__FLARE_PLAYER__ = engine.debug;
+
+  bridge.on(CH.evtProjectChanged, (project) => engine.setProject(project));
+  bridge.on(CH.evtPlayerState, (state) => {
+    playerState = state;
+    applyWindowMode();
+  });
+  bridge.on(CH.evtCommand, ({ id, cmd }) => {
+    void engine
+      .handleCommand(cmd)
+      .then((result) => bridge.sendCommandResult(id, result))
+      .catch((e) => {
+        logError('command', e);
+        bridge.sendCommandResult(id, { ok: false, error: String(e) });
+      });
+  });
+
+  // Окно зрителей не должно реагировать на мышь и показывать меню.
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('dragstart', (e) => e.preventDefault());
+  window.addEventListener('selectstart', (e) => e.preventDefault());
+
+  // Если фокус оказался на окне плеера, горячие клавиши работают так же, как на пульте.
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const send = (cmd: Parameters<typeof engine.handleCommand>[0]): void => {
+      e.preventDefault();
+      void engine.handleCommand(cmd);
+    };
+    switch (e.code) {
+      case 'Space':
+        send({ type: 'toggle' });
+        break;
+      case 'KeyF':
+        e.preventDefault();
+        void bridge.setPlayerFullscreen(!playerState.fullscreen);
+        break;
+      case 'Escape':
+        e.preventDefault();
+        if (playerState.fullscreen) void bridge.setPlayerFullscreen(false);
+        break;
+      case 'ArrowLeft':
+        send({ type: 'skip', delta: e.shiftKey ? -10 : -5 });
+        break;
+      case 'ArrowRight':
+        send({ type: 'skip', delta: e.shiftKey ? 10 : 5 });
+        break;
+      default:
+        break;
+    }
+  });
+
+  await engine.init(boot.session);
+  bridge.notifyReady();
+}
+
+window.addEventListener('error', (e) => logError('window', e.error ?? e.message));
+window.addEventListener('unhandledrejection', (e) => logError('promise', e.reason));
+
+main().catch((e) => {
+  logError('main', e);
+  // Сообщаем пульту, что плеер не смог запуститься.
+  try {
+    bridge.sendEvent({ type: 'videoError', message: `Ошибка запуска плеера: ${e instanceof Error ? e.message : String(e)}` });
+  } catch {
+    // ignore
+  }
+});

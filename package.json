@@ -1,0 +1,48 @@
+{
+  "name": "flare-player",
+  "productName": "FLARE Player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FLARE Player — настольное приложение для управления показом видео с автоматическими паузами",
+  "author": "FLARE Award",
+  "license": "UNLICENSED",
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build:renderer && npm run build:main",
+    "build:renderer": "vite build",
+    "build:main": "tsc -p tsconfig.main.json",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.main.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "media": "node scripts/make-test-media.mjs",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "test:e2e:electron": "node tests/e2e/run.mjs --driver=electron",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --x64 --publish never"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@ffmpeg-installer/ffmpeg": "1.1.0",
+    "@ffprobe-installer/ffprobe": "2.1.2",
+    "@sparticuz/chromium": "158.0.0",
+    "@types/node": "^24.9.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "44.12.0",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.65.2",
+    "puppeteer-core": "26.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2",
+    "zustand": "5.1.0"
+  }
+}
