@@ -1,10 +1,56 @@
 /**
  * Preload-скрипт: единственный мост между окнами и основным процессом.
  * Рендереры не имеют прямого доступа к Node.js и Electron.
+ *
+ * Окна создаются с `sandbox: true`. В песочнице preload-скрипту доступны
+ * только встроенные модули (`electron`, `events`, `timers`, `url`): попытка
+ * загрузить относительный модуль (`require('../shared/ipc')`) завершается
+ * ошибкой «module not found», и preload не выполняется вовсе. Поэтому имена
+ * каналов перечислены здесь явно, а `tests/unit/preload.test.ts` сверяет их
+ * с `src/shared/ipc.ts` и проверяет, что других импортов у preload нет.
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { CH, type FlareBridge } from '../shared/ipc';
+import type { FlareBridge } from '../shared/ipc';
+
+const CH = {
+  // Запросы (invoke)
+  bootstrap: 'flare:bootstrap',
+  projectUpdate: 'flare:project:update',
+  projectExport: 'flare:project:export',
+  projectImport: 'flare:project:import',
+  projectNew: 'flare:project:new',
+  projectCheckFiles: 'flare:project:check-files',
+  filesPickVideo: 'flare:files:pick-video',
+  filesPickMusic: 'flare:files:pick-music',
+  filesPickTrack: 'flare:files:pick-track',
+  windowsOpenPlayer: 'flare:windows:open-player',
+  windowsClosePlayer: 'flare:windows:close-player',
+  windowsSetFullscreen: 'flare:windows:set-fullscreen',
+  windowsSetPlayerDisplay: 'flare:windows:set-player-display',
+  windowsMoveControl: 'flare:windows:move-control',
+  windowsGetDisplays: 'flare:windows:displays',
+  appQuit: 'flare:app:quit',
+  appOpenLogs: 'flare:app:open-logs',
+  playerCommand: 'flare:player:command',
+  playerCommandResult: 'flare:player:command-result',
+  // Сообщения от плеера (send)
+  playerTelemetry: 'flare:player:telemetry',
+  playerPreview: 'flare:player:preview',
+  playerEvent: 'flare:player:event',
+  playerReady: 'flare:player:ready',
+  log: 'flare:log',
+  // События основного процесса (on)
+  evtProjectChanged: 'flare:evt:project-changed',
+  evtPlayerState: 'flare:evt:player-state',
+  evtTelemetry: 'flare:evt:telemetry',
+  evtPreview: 'flare:evt:preview',
+  evtPlayerEvent: 'flare:evt:player-event',
+  evtCommand: 'flare:evt:command',
+  evtDisplays: 'flare:evt:displays',
+  evtPower: 'flare:evt:power',
+  evtFileStatus: 'flare:evt:file-status',
+} as const;
 
 const bridge: FlareBridge = {
   getBootstrap: (role) => ipcRenderer.invoke(CH.bootstrap, role),

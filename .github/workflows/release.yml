@@ -30,6 +30,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
       - name: Build renderer and main process
         run: npm run build
 
@@ -57,7 +63,7 @@ jobs:
 
             ## Что проверено
 
-            - модульные тесты: 130/130;
+            - модульные тесты: 145/145;
             - E2E-стенд (headless Chromium): 12 сценариев, 253/253;
             - сборка установщика выполнена в GitHub Actions.
         run: |

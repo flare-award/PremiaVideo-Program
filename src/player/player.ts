@@ -25,8 +25,18 @@ function logError(scope: string, e: unknown): void {
 }
 
 async function main(): Promise<void> {
-  const boot = await bridge.getBootstrap('player');
   const stage = document.getElementById('stage');
+  if (!bridge) {
+    // Preload-скрипт не выполнился: без моста к основному процессу плеер работать не может.
+    if (stage) {
+      stage.innerHTML =
+        '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;' +
+        'color:#e8e8e8;font:16px \'Segoe UI\',Arial,sans-serif;text-align:center;padding:24px">' +
+        'Нет связи с основным процессом (preload). Перезапустите приложение.</div>';
+    }
+    return;
+  }
+  const boot = await bridge.getBootstrap('player');
   const blackout = document.getElementById('blackout');
   const videoA = document.getElementById('video-a') as HTMLVideoElement | null;
   const videoB = document.getElementById('video-b') as HTMLVideoElement | null;

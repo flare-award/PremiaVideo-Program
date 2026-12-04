@@ -1,7 +1,7 @@
 {
   "name": "flare-player",
   "productName": "FLARE Player",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "FLARE Player — настольное приложение для управления показом видео с автоматическими паузами",
   "author": "FLARE Award",

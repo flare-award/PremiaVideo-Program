@@ -55,8 +55,28 @@ protocol.registerSchemesAsPrivileged([
 
 function bootstrap(): void {
   const logger = new Logger(path.join(userData, 'logs'));
-  process.on('uncaughtException', (e) => logger.write('error', 'main', 'Необработанное исключение', e));
-  process.on('unhandledRejection', (reason) => logger.write('error', 'main', 'Необработанное отклонение промиса', reason));
+  const logFile = path.join(logger.directory, 'flare-player.log');
+  /** true после появления окна пульта: до этого сбой считается фатальным для запуска. */
+  let started = false;
+
+  const describe = (e: unknown): string => (e instanceof Error ? (e.stack ?? e.message) : String(e));
+
+  // Сбой до появления окна нельзя оставлять безмолвным: Electron не завершает
+  // процесс при необработанном исключении, и приложение осталось бы «висеть»
+  // в фоне без единого окна.
+  const report = (what: string, e: unknown): void => {
+    logger.write('error', 'main', what, e);
+    if (started) return;
+    try {
+      dialog.showErrorBox('FLARE Player', `${what}:\n${describe(e)}\n\nЖурнал: ${logFile}`);
+    } catch {
+      // ignore
+    }
+    app.exit(1);
+  };
+
+  process.on('uncaughtException', (e) => report('Необработанное исключение', e));
+  process.on('unhandledRejection', (reason) => report('Необработанное отклонение промиса', reason));
 
   let project: Project = loaded.project;
   const sessionTracker = new SessionTracker();
@@ -155,24 +175,36 @@ function bootstrap(): void {
 
   app.whenReady()
     .then(() => {
+      logger.write(
+        'info',
+        'main',
+        `Запуск: v${app.getVersion()}, Electron ${process.versions.electron}, платформа ${process.platform}, packaged=${app.isPackaged}`,
+      );
       nativeTheme.themeSource = 'dark';
       registerAppProtocol(path.join(__dirname, '..', 'renderer'), (filePath) => isAllowedMediaPath(project, filePath));
       configureSession(session.defaultSession, devUrl);
       new IpcHub(ctx).register();
+      // Модуль screen доступен только после ready — подписка на мониторы до создания окон.
+      windows.start();
       // До штатного завершения сеанс считается не закрытым — это позволяет
       // восстановить позицию после аварийного закрытия приложения.
       store.saveSession(sessionTracker.get(), false);
       windows.createControl(project.settings.controlDisplayId);
+      started = true;
       if (project.video && project.settings.openPlayerOnStart) {
         windows.openPlayer(project.settings.playerDisplayId, project.settings.fullscreenOnOpen);
       }
       logger.write('info', 'main', `FLARE Player запущен (v${app.getVersion()})`);
     })
     .catch((e: unknown) => {
-      const text = e instanceof Error ? e.message : String(e);
       logger.write('error', 'main', 'Ошибка запуска', e);
-      dialog.showErrorBox('FLARE Player', `Не удалось запустить приложение: ${text}`);
-      app.quit();
+      try {
+        dialog.showErrorBox('FLARE Player', `Не удалось запустить приложение:\n${describe(e)}\n\nЖурнал: ${logFile}`);
+      } catch {
+        // ignore
+      }
+      if (started) windows.quit();
+      else app.exit(1);
     });
 
   app.on('before-quit', () => {
@@ -188,8 +220,23 @@ function bootstrap(): void {
 }
 
 // Один экземпляр приложения: два плеера одновременно недопустимы.
+// Второй экземпляр завершается сразу же — в нём нет ни окон, ни несохранённых данных.
 if (!app.requestSingleInstanceLock()) {
-  app.quit();
+  app.exit(0);
 } else {
-  bootstrap();
+  try {
+    bootstrap();
+  } catch (e) {
+    // Исключение до ready (например, обращение к модулю, который доступен только
+    // после ready): показываем его и выходим, а не остаёмся в фоне без окон.
+    try {
+      dialog.showErrorBox(
+        'FLARE Player',
+        `Не удалось запустить приложение:\n${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n\nЖурнал: ${path.join(userData, 'logs', 'flare-player.log')}`,
+      );
+    } catch {
+      // ignore
+    }
+    app.exit(1);
+  }
 }

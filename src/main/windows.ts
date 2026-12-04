@@ -20,7 +20,7 @@ export interface WindowManagerOptions {
   /** Идёт ли показ (видео играет или активна пауза). */
   isShowLive: () => boolean;
   playerAlwaysOnTop: () => boolean;
-  logger: { write(level: LogLevel, scope: string, message: string, meta?: unknown): void };
+  logger: { write(level: LogLevel, scope: string, message: string, meta?: unknown): void; directory: string };
   onPlayerClosed: () => void;
   onControlClosed: () => void;
   onDisplaysChanged: (displays: DisplayInfo[]) => void;
@@ -30,6 +30,13 @@ export interface WindowManagerOptions {
 }
 
 type Role = 'control' | 'player';
+
+/** Через сколько миллисекунд скрытое окно показывается, даже если интерфейс не отрисован. */
+const REVEAL_TIMEOUT_MS = 6000;
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
+}
 
 function centeredBounds(d: Display, ratio: number): Electron.Rectangle {
   const b = d.bounds;
@@ -49,12 +56,25 @@ export class WindowManager {
   readonly playerState: PlayerWindowState = { open: false, ready: false, fullscreen: false, displayId: null };
 
   private quitting = false;
+  private started = false;
   private closeDialogOpen = false;
   private controlDisplayId: number | null = null;
   private readonly unresponsiveTimers = new Map<number, NodeJS.Timeout>();
   private readonly crashTimes: number[] = [];
+  /** Функции показа скрытых окон: вызываются при готовности интерфейса или при сбое загрузки. */
+  private readonly revealers = new WeakMap<WebContents, (why: string) => void>();
 
-  constructor(private readonly opts: WindowManagerOptions) {
+  // Конструктор намеренно не обращается к модулям Electron: WindowManager создаётся
+  // до события ready, а screen до него бросает исключение.
+  constructor(private readonly opts: WindowManagerOptions) {}
+
+  /**
+   * Подписка на изменения мониторов. Модуль screen доступен только после события
+   * ready приложения, поэтому метод вызывается из точки входа после app.whenReady().
+   */
+  start(): void {
+    if (this.started) return;
+    this.started = true;
     screen.on('display-added', () => this.handleDisplayChange());
     screen.on('display-removed', () => this.handleDisplayChange());
     screen.on('display-metrics-changed', () => this.handleDisplayChange());
@@ -81,7 +101,9 @@ export class WindowManager {
       ...bounds,
       minWidth: 1000,
       minHeight: 640,
-      show: false,
+      // Пульт показывается сразу. Скрытое окно, которое ждёт готовности интерфейса,
+      // при сбое загрузки остаётся невидимым, а приложение — «висящим» в фоне.
+      show: true,
       title: 'FLARE Player — Пульт управления',
       backgroundColor: '#0A0A0A',
       autoHideMenuBar: true,
@@ -89,17 +111,14 @@ export class WindowManager {
     });
     win.setMenu(null);
     this.attachGuards(win, 'control');
-    win.once('ready-to-show', () => {
-      if (displayId !== null || multi) {
-        try {
-          win.setBounds(d.workArea);
-          win.maximize();
-        } catch {
-          // ignore
-        }
+    if (displayId !== null || multi) {
+      try {
+        win.setBounds(d.workArea);
+        win.maximize();
+      } catch {
+        // ignore
       }
-      win.show();
-    });
+    }
     win.on('close', (e) => {
       if (this.quitting) return;
       e.preventDefault();
@@ -139,9 +158,7 @@ export class WindowManager {
     });
     win.setMenu(null);
     this.attachGuards(win, 'player');
-    win.once('ready-to-show', () => {
-      if (win.isDestroyed()) return;
-      win.show();
+    this.revealWhenReady(win, 'player', () => {
       if (fullscreen) {
         try {
           win.setFullScreen(true);
@@ -235,7 +252,15 @@ export class WindowManager {
     const fullscreen = this.playerState.fullscreen;
     setTimeout(() => {
       if (this.quitting) return;
+      const crashed = this.player;
       this.player = null;
+      if (crashed && !crashed.isDestroyed()) {
+        try {
+          crashed.destroy();
+        } catch {
+          // ignore
+        }
+      }
       this.openPlayer(displayId, fullscreen);
     }, 400);
     return true;
@@ -308,15 +333,90 @@ export class WindowManager {
     });
     wc.on('unresponsive', () => this.handleUnresponsive(win, role));
     wc.on('responsive', () => this.clearUnresponsive(wc.id));
-    wc.on('did-fail-load', (_e, code, description) => {
+    wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
       if (code === -3) return; // ERR_ABORTED — обычная отмена загрузки
-      this.opts.logger.write('error', 'windows', `Ошибка загрузки окна ${role}: ${description} (${code})`);
+      this.opts.logger.write('error', 'windows', `Ошибка загрузки окна ${role}: ${description} (${code}) ${url}`);
+      // Страница ошибки уже показана — повторно не перезагружаем, иначе сбой её загрузки зациклится.
+      if (isMainFrame === false || url.startsWith('data:')) return;
+      this.showLoadError(win, role, `${description} (${code})`, url);
+      this.revealers.get(wc)?.('did-fail-load');
+    });
+    wc.on('preload-error', (_e, preloadPath, error) => {
+      this.opts.logger.write('error', 'windows', `Preload окна ${role} не выполнен: ${preloadPath}`, error);
     });
     wc.on('console-message', (event) => {
       const level = event.level;
       if (level === 'error' || level === 'warning') {
         this.opts.logger.write(level === 'error' ? 'error' : 'warn', `renderer:${role}`, event.message);
       }
+    });
+  }
+
+  /**
+   * Показывает скрытое окно, когда интерфейс отрисован. Если интерфейс не
+   * загрузился или не отрисовался, окно всё равно будет показано — по событию
+   * did-finish-load, по ошибке загрузки или по таймеру.
+   */
+  private revealWhenReady(win: BrowserWindow, role: Role, beforeShow: () => void): void {
+    const wc = win.webContents;
+    let shown = false;
+    const reveal = (why: string): void => {
+      if (shown || win.isDestroyed()) return;
+      shown = true;
+      clearTimeout(timer);
+      this.revealers.delete(wc);
+      try {
+        beforeShow();
+      } catch {
+        // ignore
+      }
+      try {
+        win.show();
+      } catch (e) {
+        this.opts.logger.write('error', 'windows', `Не удалось показать окно ${role}`, e);
+        return;
+      }
+      this.opts.logger.write('info', 'windows', `Окно ${role} показано (${why})`);
+    };
+    const timer = setTimeout(() => reveal('таймер'), REVEAL_TIMEOUT_MS);
+    timer.unref?.();
+    this.revealers.set(wc, reveal);
+    win.once('ready-to-show', () => reveal('ready-to-show'));
+    wc.once('did-finish-load', () => reveal('did-finish-load'));
+    win.once('closed', () => clearTimeout(timer));
+  }
+
+  /** Понятная страница ошибки вместо стандартной страницы Chromium. */
+  private showLoadError(win: BrowserWindow, role: Role, text: string, url: string): void {
+    if (win.isDestroyed()) return;
+    const what = role === 'control' ? 'пульта управления' : 'плеера';
+    const logFile = path.join(this.opts.logger.directory, 'flare-player.log');
+    const html = `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>FLARE Player</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0a0a; color: #e8e8e8; font: 14px/1.5 "Segoe UI", Arial, sans-serif; }
+  .box { max-width: 720px; margin: 8vh auto; padding: 24px 28px; border: 1px solid #333; border-radius: 12px; background: #141414; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  p { margin: 8px 0; }
+  pre { white-space: pre-wrap; word-break: break-word; margin: 12px 0; padding: 12px; border: 1px solid #2a2a2a; border-radius: 8px; background: #0a0a0a; }
+  .path { color: #9fb4c8; word-break: break-all; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Не удалось загрузить интерфейс ${what}</h1>
+  <p>Перезапустите приложение. Если ошибка повторяется, сообщите разработчику текст ниже и журнал.</p>
+  <pre>${escapeHtml(text)}</pre>
+  <p>Адрес: <span class="path">${escapeHtml(url)}</span></p>
+  <p>Журнал: <span class="path">${escapeHtml(logFile)}</span></p>
+</div>
+</body>
+</html>`;
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch((e: unknown) => {
+      this.opts.logger.write('error', 'windows', 'Не удалось показать страницу ошибки', e);
     });
   }
 
