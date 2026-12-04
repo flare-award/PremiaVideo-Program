@@ -1,0 +1,54 @@
+/**
+ * Состояние сеанса: позиция воспроизведения и статус, которые сохраняются
+ * между запусками и используются при повторном открытии окна плеера.
+ */
+
+import type { PlayerTelemetry, SessionState } from '../../shared/types';
+
+export function statusFromTelemetry(t: Pick<PlayerTelemetry, 'status'>): SessionState['status'] {
+  switch (t.status) {
+    case 'playing':
+    case 'pausing':
+      return 'playing';
+    case 'pauseActive':
+    case 'resuming':
+      return 'pauseActive';
+    case 'ended':
+      return 'ended';
+    case 'error':
+      return 'error';
+    case 'idle':
+      return 'idle';
+    default:
+      return 'paused';
+  }
+}
+
+export class SessionTracker {
+  private state: SessionState = { position: 0, status: 'idle', activePauseId: null, updatedAt: Date.now() };
+
+  get(): SessionState {
+    return { ...this.state };
+  }
+
+  restore(saved: SessionState | null): void {
+    if (!saved) return;
+    this.state = {
+      position: Number.isFinite(saved.position) ? Math.max(0, saved.position) : 0,
+      status: saved.status,
+      activePauseId: saved.activePauseId,
+      updatedAt: Date.now(),
+    };
+  }
+
+  /** Обновляет состояние по телеметрии плеера. Возвращает true, если статус изменился. */
+  update(t: PlayerTelemetry): boolean {
+    const status = statusFromTelemetry(t);
+    const changed = status !== this.state.status || t.activePauseId !== this.state.activePauseId;
+    if (!t.seeking && Number.isFinite(t.position)) this.state.position = Math.max(0, t.position);
+    this.state.status = status;
+    this.state.activePauseId = t.activePauseId;
+    this.state.updatedAt = Date.now();
+    return changed;
+  }
+}
