@@ -9,7 +9,7 @@ import { ConfirmDialog, Toasts } from './components/Overlays';
 import { PauseEditor, PauseList } from './components/PauseList';
 import { ProjectPanel } from './components/ProjectPanel';
 import { SeekBar } from './components/SeekBar';
-import { MusicCard, NextPauseCard, Preview, TestBanner } from './components/SidePanels';
+import { MusicCard, NextPauseCard, PausePreview, Preview, TestBanner } from './components/SidePanels';
 import { Timeline } from './components/Timeline';
 import { Banners, TopBar } from './components/TopBar';
 import { useHotkeys } from './hooks';
@@ -95,6 +95,7 @@ export function App(): JSX.Element {
         </section>
         <aside className="right">
           <Preview />
+          <PausePreview />
           <NextPauseCard />
           <MusicCard />
         </aside>

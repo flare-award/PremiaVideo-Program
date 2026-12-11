@@ -27,7 +27,7 @@ export const RECORDER_SCRIPT = `(() => {
           music: t.music.state, musicLevel: t.music.level, loopCount: t.music.loopCount,
           activePauseId: t.activePauseId, nextPauseId: t.nextPauseId, seeking: t.seeking,
           test: t.test, blackout: t.blackout, dropped: t.droppedFrames, standby: t.standby,
-          holdFrameTime: t.holdFrameTime, frameRate: t.frameRate,
+          holdFrameTime: t.holdFrameTime, frameRate: t.frameRate, resumeTarget: t.resumeTarget,
         });
         obs.leveler = t.leveler ? { ...t.leveler } : null;
         if (obs.telemetry.length > 40000) obs.telemetry.splice(0, 20000);

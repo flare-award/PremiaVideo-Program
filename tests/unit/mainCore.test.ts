@@ -245,4 +245,23 @@ describe('состояние сеанса', () => {
     tracker.restore(null);
     expect(tracker.get()).toMatchObject({ position: 0, status: 'pauseActive' });
   });
+
+  it('сохраняет точку продолжения, выбранную оператором во время паузы', () => {
+    const tracker = new SessionTracker();
+    const telemetry = (over: Partial<PlayerTelemetry>): PlayerTelemetry => ({ status: 'paused', position: 0, seeking: false, activePauseId: null, ...over }) as PlayerTelemetry;
+    tracker.update(telemetry({ status: 'pauseActive', position: 10, activePauseId: 'pau-1' }));
+    expect(tracker.get().resumeTarget).toBeNull();
+    tracker.update(telemetry({ status: 'pauseActive', position: 4, activePauseId: 'pau-1', resumeTarget: 4 }));
+    expect(tracker.get()).toMatchObject({ position: 4, status: 'pauseActive', activePauseId: 'pau-1', resumeTarget: 4 });
+    tracker.update(telemetry({ status: 'playing', position: 4.2, activePauseId: null, resumeTarget: null }));
+    expect(tracker.get().resumeTarget).toBeNull();
+
+    // После перезапуска точка продолжения восстанавливается вместе с паузой.
+    tracker.restore({ position: 4, status: 'pauseActive', activePauseId: 'pau-1', resumeTarget: 4, updatedAt: 1 });
+    expect(tracker.get().resumeTarget).toBe(4);
+    tracker.restore({ position: 4, status: 'pauseActive', activePauseId: 'pau-1', resumeTarget: Number.NaN, updatedAt: 1 });
+    expect(tracker.get().resumeTarget).toBeNull();
+    tracker.restore({ position: 4, status: 'pauseActive', activePauseId: 'pau-1', updatedAt: 1 });
+    expect(tracker.get().resumeTarget).toBeNull();
+  });
 });

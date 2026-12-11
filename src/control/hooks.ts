@@ -77,6 +77,8 @@ export function useHotkeys(): void {
         }
         case 'ArrowLeft':
         case 'ArrowRight': {
+          // Стрелки на ползунке перемотки двигают сам ползунок.
+          if (e.target instanceof HTMLInputElement && e.target.type === 'range') return;
           e.preventDefault();
           const now = performance.now();
           if (e.repeat && now - lastRepeat < 140) return;

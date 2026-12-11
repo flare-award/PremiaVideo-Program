@@ -19,6 +19,10 @@ export function SeekBar(): JSX.Element {
   const status = telemetry?.status ?? 'idle';
   const ready = playerOpen && status !== 'idle' && status !== 'loading' && status !== 'error';
   const seeking = telemetry?.seeking ?? false;
+  const hold = useStore((s) => s.project.settings.holdFrameOnPause);
+  // В режиме удержания кадра перемотка во время паузы видна только в пульте:
+  // видео перейдёт к началу лишь после «Продолжить».
+  const holdPause = hold && (status === 'pausing' || status === 'pauseActive' || status === 'resuming');
 
   const skip = (delta: number): void => {
     void run({ type: 'skip', delta });
@@ -75,8 +79,8 @@ export function SeekBar(): JSX.Element {
           onClick={() =>
             askConfirm({
               title: 'Начать воспроизведение заново?',
-              message: 'Видео вернётся к началу и сразу запустится.',
-              detail: 'Паузы и настройки не изменятся.',
+              message: holdPause ? 'Точка продолжения вернётся к началу, видео запустится после «Продолжить».' : 'Видео вернётся к началу и сразу запустится.',
+              detail: holdPause ? 'Сейчас на экране зала остаётся кадр остановки. Паузы и настройки не изменятся.' : 'Паузы и настройки не изменятся.',
               confirmLabel: 'Начать заново',
               onConfirm: () => {
                 void run({ type: 'restart' });
@@ -94,8 +98,8 @@ export function SeekBar(): JSX.Element {
           onClick={() =>
             askConfirm({
               title: 'Сбросить позицию?',
-              message: 'Видео вернётся к началу и останется остановленным.',
-              detail: 'Паузы и настройки не изменятся.',
+              message: holdPause ? 'Точка продолжения вернётся к началу.' : 'Видео вернётся к началу и останется остановленным.',
+              detail: holdPause ? 'Видео перейдёт к началу после «Продолжить». Паузы и настройки не изменятся.' : 'Паузы и настройки не изменятся.',
               confirmLabel: 'Сбросить позицию',
               onConfirm: () => {
                 void run({ type: 'resetPosition' });

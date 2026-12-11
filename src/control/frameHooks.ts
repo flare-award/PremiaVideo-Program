@@ -55,11 +55,16 @@ export function useFrameStrip(path: string | null, duration: number, slots: numb
 /**
  * Кадр на заданной позиции для превью. Пока идёт захват, новые запросы не
  * ставятся в очередь: после завершения берётся последняя запрошенная позиция.
+ *
+ * @param intervalMs минимальный интервал между захватами
+ * @param quantum шаг округления позиции, секунды
  */
-export function useLookAheadFrame(
+export function useFrameAt(
   path: string | null,
   time: number,
   enabled: boolean,
+  intervalMs = PREVIEW_INTERVAL_MS,
+  quantum = 0.5,
 ): { src: string | null; pending: boolean; time: number | null } {
   const [src, setSrc] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -85,7 +90,7 @@ export function useLookAheadFrame(
       try {
         while (alive) {
           if (want.current === null) break;
-          const wait = lastAt.current + PREVIEW_INTERVAL_MS - performance.now();
+          const wait = lastAt.current + intervalMs - performance.now();
           if (wait > 0) await sleep(wait);
           const t = want.current;
           if (!alive || t === null) break;
@@ -112,17 +117,22 @@ export function useLookAheadFrame(
       pump.current = null;
       grabber.dispose();
     };
-  }, [path, enabled]);
+  }, [path, enabled, intervalMs, quantum]);
 
   useEffect(() => {
     if (!enabled || !path) return;
-    // Позиция округляется до 0,5 с: при воспроизведении кадр обновляется
+    // Позиция округляется до шага: при воспроизведении кадр обновляется
     // примерно два раза в секунду, а не с каждым пакетом телеметрии.
-    const q = Math.round(time * 2) / 2;
+    const q = Math.round(Math.round(time / quantum) * quantum * 1000) / 1000;
     if (q === want.current || q === shown.current) return;
     want.current = q;
     void pump.current?.();
-  }, [enabled, path, time]);
+  }, [enabled, path, time, quantum]);
 
   return { src, pending, time: shownTime };
+}
+
+/** Кадр «что дальше»: обновляется не чаще одного раза в 0,9 с, позиция — до 0,5 с. */
+export function useLookAheadFrame(path: string | null, time: number, enabled: boolean): { src: string | null; pending: boolean; time: number | null } {
+  return useFrameAt(path, time, enabled);
 }

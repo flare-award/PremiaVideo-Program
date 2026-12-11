@@ -313,6 +313,17 @@ export function FilesPanel(): JSX.Element {
                 {levelerText(telemetry?.leveler)}
               </div>
             )}
+            <div className="setting-with-hint">
+              <label className="check">
+                <input type="checkbox" checked={settings.holdFrameOnPause} onChange={(e) => setSetting('holdFrameOnPause', e.target.checked)} data-testid="setting-holdFrameOnPause" />
+                <span>Не перематывать видео у зрителей во время паузы до нажатия «Продолжить»</span>
+              </label>
+              {settings.holdFrameOnPause && (
+                <div className="dim" data-testid="hold-status">
+                  Во время паузы зрители видят кадр остановки. Перемотка в пульте видна только вам — видео перейдёт на выбранную точку после «Продолжить».
+                </div>
+              )}
+            </div>
             <label className="check">
               <input type="checkbox" checked={settings.hardwareAcceleration} onChange={(e) => setSetting('hardwareAcceleration', e.target.checked)} />
               <span>Аппаратное ускорение видео (применится после перезапуска)</span>

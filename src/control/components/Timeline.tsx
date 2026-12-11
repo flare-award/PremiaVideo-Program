@@ -27,6 +27,7 @@ export function Timeline(): JSX.Element {
   const position = telemetry?.position ?? 0;
   const activePauseId = telemetry?.activePauseId ?? null;
   const nextPauseId = telemetry?.nextPauseId ?? null;
+  const hold = useStore((s) => s.project.settings.holdFrameOnPause);
 
   const pauses = useMemo(() => getEffectivePauses(project.pauses, duration > 0 ? duration : null), [project.pauses, duration]);
   const invalidIds = useMemo(() => {
@@ -90,6 +91,13 @@ export function Timeline(): JSX.Element {
   const showHours = duration >= 3600;
 
   const flags = pauses.filter((p) => p.id === activePauseId || p.id === nextPauseId);
+
+  // Во время паузы в режиме удержания зрители видят кадр остановки, а не ту
+  // точку, куда оператор перемотал показ.
+  const status = telemetry?.status ?? 'idle';
+  const inPause = status === 'pausing' || status === 'pauseActive' || status === 'resuming';
+  const hallFrame = telemetry?.holdFrameTime ?? null;
+  const hallAt = hold && inPause && hallFrame !== null && Math.abs(hallFrame - shown) > 0.05 ? hallFrame : null;
 
   return (
     <div className="timeline card">
@@ -186,6 +194,12 @@ export function Timeline(): JSX.Element {
           {duration > 0 && (
             <div className="tl-head" style={{ left: `${clamp((shown / duration) * 100, 0, 100)}%` }} data-testid="playhead">
               <span className={`tl-head-label${shown / duration < 0.06 ? ' align-left' : shown / duration > 0.94 ? ' align-right' : ''}`}>{formatTimecode(shown)}</span>
+            </div>
+          )}
+
+          {duration > 0 && hallAt !== null && (
+            <div className={`tl-hall${hallAt / duration > 0.94 ? ' align-right' : ''}`} style={{ left: `${clamp((hallAt / duration) * 100, 0, 100)}%` }} title={`На экране зала: ${formatTimecode(hallAt)}`} data-testid="hall-marker">
+              <span>ЗАЛ</span>
             </div>
           )}
 

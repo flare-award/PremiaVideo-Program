@@ -3,6 +3,7 @@
  */
 
 import type { JSX } from 'react';
+import { formatTimecode } from '../../shared/timecode';
 import { useStore } from '../store';
 import { IconPause, IconPlay, IconStop } from './Icons';
 
@@ -11,6 +12,8 @@ export function MainControls(): JSX.Element {
   const music = useStore((s) => s.telemetry?.music);
   const playerOpen = useStore((s) => s.player.open);
   const run = useStore((s) => s.run);
+  const hold = useStore((s) => s.project.settings.holdFrameOnPause);
+  const resumeTarget = useStore((s) => s.telemetry?.resumeTarget ?? null);
 
   const pauseActive = status === 'pauseActive' || status === 'pausing';
   const resuming = status === 'resuming';
@@ -30,7 +33,9 @@ export function MainControls(): JSX.Element {
         <span className="continue-title">{resuming ? 'ПРОДОЛЖЕНИЕ…' : 'ПРОДОЛЖИТЬ'}</span>
         <span className="continue-sub">
           {pauseActive
-            ? 'Музыка плавно затихнет, видео перейдёт к концу паузы'
+            ? hold && resumeTarget !== null
+              ? `Музыка плавно затихнет, видео перейдёт на ${formatTimecode(resumeTarget)}`
+              : 'Музыка плавно затихнет, видео перейдёт к концу паузы'
             : resuming
               ? 'Музыка затихает, выполняется переход'
               : 'Кнопка активна только во время паузы'}

@@ -41,6 +41,8 @@ describe('значения по умолчанию', () => {
     });
     expect(s.playerDisplayId).toBeNull();
     expect(s.controlDisplayId).toBeNull();
+    // Во время паузы зрители видят кадр остановки, пока оператор не нажал «Продолжить».
+    expect(s.holdFrameOnPause).toBe(true);
   });
 
   it('новый проект пуст и имеет актуальную версию', () => {
@@ -197,6 +199,13 @@ describe('sanitizeProject', () => {
     expect(project.settings.endBehavior).toBe('hold');
     expect(project.settings.openPlayerOnStart).toBe(true);
     expect('somethingElse' in project.settings).toBe(false);
+  });
+
+  it('сохраняет настройку удержания кадра на паузе только как переключатель', () => {
+    expect(sanitizeProject({ settings: { holdFrameOnPause: false } }).project.settings.holdFrameOnPause).toBe(false);
+    expect(sanitizeProject({ settings: { holdFrameOnPause: true } }).project.settings.holdFrameOnPause).toBe(true);
+    expect(sanitizeProject({ settings: { holdFrameOnPause: 'нет' } }).project.settings.holdFrameOnPause).toBe(true);
+    expect(sanitizeProject({ settings: {} }).project.settings.holdFrameOnPause).toBe(true);
   });
 
   it('сохраняет отрицательные и дробные отметки как есть — их проверит плеер', () => {

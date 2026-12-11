@@ -55,6 +55,12 @@ export interface ProjectSettings {
   previewEnabled: boolean;
   /** Выравнивать громкость звука видео (речь и музыка на одном уровне). */
   audioLeveling: boolean;
+  /**
+   * Во время паузы зрители продолжают видеть кадр остановки: перемотка
+   * оператора видна только в пульте, а видео переходит на выбранную точку
+   * после нажатия «Продолжить».
+   */
+  holdFrameOnPause: boolean;
   /** Что показывать после окончания видео. */
   endBehavior: EndBehavior;
   /** Громкость звука видео, 0..1. */
@@ -112,6 +118,8 @@ export interface SessionState {
   position: number;
   status: 'idle' | 'playing' | 'paused' | 'pauseActive' | 'ended' | 'error';
   activePauseId: string | null;
+  /** Точка продолжения, выбранная оператором во время паузы (null — конец паузы). */
+  resumeTarget?: number | null;
   updatedAt: number;
 }
 
@@ -219,6 +227,11 @@ export interface PlayerTelemetry {
   nextPauseId: string | null;
   /** Время (mediaTime) кадра, который удерживается на экране во время паузы. */
   holdFrameTime: number | null;
+  /**
+   * Точка, с которой продолжится показ после «Продолжить»: оператор перемотал
+   * её во время паузы (режим удержания кадра). null — конец паузы.
+   */
+  resumeTarget: number | null;
   /** Время первого кадра после перехода через паузу. */
   lastResumeFrameTime: number | null;
   music: MusicSnapshot;
