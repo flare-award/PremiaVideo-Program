@@ -16,6 +16,11 @@ function formatSize(bytes: number | null): string {
   return `${(bytes / 1073741824).toFixed(2)} ГБ`;
 }
 
+/**
+ * Числовое поле: значение и единица измерения в одной рамке. Стрелки ↑/↓
+ * меняют значение на шаг, Enter или потеря фокуса фиксируют ввод, значение
+ * удерживается в границах.
+ */
 function NumberSetting({
   label,
   value,
@@ -33,29 +38,63 @@ function NumberSetting({
   suffix: string;
   onCommit: (v: number) => void;
 }): JSX.Element {
-  const [text, setText] = useState(() => String(value).replace('.', ','));
-  useEffect(() => setText(String(value).replace('.', ',')), [value]);
+  const decimals = (String(step).split('.')[1] ?? '').length;
+  const format = (v: number): string => String(v).replace('.', ',');
+  const clamp = (v: number): number => Math.min(max, Math.max(min, v));
+  const [text, setText] = useState(() => format(value));
+  useEffect(() => setText(format(value)), [value]);
   const commit = (): void => {
     const v = Number(text.trim().replace(',', '.'));
-    if (text.trim() !== '' && Number.isFinite(v)) onCommit(Math.min(max, Math.max(min, v)));
-    else setText(String(value).replace('.', ','));
+    if (text.trim() !== '' && Number.isFinite(v)) {
+      const next = clamp(v);
+      setText(format(next));
+      onCommit(next);
+    } else setText(format(value));
+  };
+  const nudge = (dir: 1 | -1): void => {
+    const parsed = Number(text.trim().replace(',', '.'));
+    const base = text.trim() !== '' && Number.isFinite(parsed) ? clamp(parsed) : value;
+    const next = clamp(Math.round((base + dir * step) * 10 ** decimals) / 10 ** decimals);
+    setText(format(next));
+    onCommit(next);
   };
   return (
     <label className="field">
-      <span className="field-label">
-        {label} <span className="dim">({suffix})</span>
+      <span className="field-label">{label}</span>
+      <span className="num">
+        <input
+          className="num-input mono"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              nudge(e.key === 'ArrowUp' ? 1 : -1);
+            }
+          }}
+          inputMode="decimal"
+        />
+        <span className="num-suffix">{suffix}</span>
       </span>
-      <input
-        className="input mono"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-        inputMode="decimal"
-      />
     </label>
+  );
+}
+
+/**
+ * Путь к файлу: при нехватке места обрезается середина, чтобы имя файла
+ * в конце пути оставалось видимым.
+ */
+function FilePath({ path }: { path: string }): JSX.Element {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  const dir = cut >= 0 ? path.slice(0, cut + 1) : '';
+  const name = cut >= 0 ? path.slice(cut + 1) : path;
+  return (
+    <div className="file-path" title={path}>
+      {dir && <span className="file-path-dir">{dir}</span>}
+      <span className="file-path-name">{name}</span>
+    </div>
   );
 }
 
@@ -113,21 +152,21 @@ export function FilesPanel(): JSX.Element {
           </div>
           {project.video ? (
             <div className={`file-row${videoStatus && !videoStatus.exists ? ' is-missing' : ''}`}>
-              <div className="file-name" data-testid="video-name">
-                {project.video.name}
-              </div>
-              <div className="file-path" title={project.video.path}>
-                {project.video.path}
-              </div>
-              <div className="file-status">
-                {videoStatus && !videoStatus.exists ? (
-                  <span className="issue-error">Файл не найден — нажмите «Заменить» и укажите новое расположение</span>
-                ) : (
-                  <span className="dim">
-                    {formatSize(videoStatus?.size ?? null)}
-                    {telemetry && telemetry.duration > 0 ? ` · ${Math.round(telemetry.duration / 60)} мин` : ''}
-                  </span>
-                )}
+              <div className="file-main">
+                <div className="file-name" data-testid="video-name" title={project.video.name}>
+                  {project.video.name}
+                </div>
+                <FilePath path={project.video.path} />
+                <div className="file-status">
+                  {videoStatus && !videoStatus.exists ? (
+                    <span className="issue-error">Файл не найден — нажмите «Заменить» и укажите новое расположение</span>
+                  ) : (
+                    <span className="dim">
+                      {formatSize(videoStatus?.size ?? null)}
+                      {telemetry && telemetry.duration > 0 ? ` · ${Math.round(telemetry.duration / 60)} мин` : ''}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           ) : (
@@ -157,10 +196,10 @@ export function FilesPanel(): JSX.Element {
                 return (
                   <div key={t.id} className={`file-row${missing ? ' is-missing' : ''}`} data-track-id={t.id}>
                     <div className="file-main">
-                      <div className="file-name">{t.name}</div>
-                      <div className="file-path" title={t.path}>
-                        {t.path}
+                      <div className="file-name" title={t.name}>
+                        {t.name}
                       </div>
+                      <FilePath path={t.path} />
                       <div className="file-status">
                         {missing ? <span className="issue-error">Файл не найден</span> : <span className="dim">{formatSize(st?.size ?? null)}</span>}
                         <span className="dim"> · пауз: {used}</span>
