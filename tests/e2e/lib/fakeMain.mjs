@@ -52,7 +52,6 @@ export const BRIDGE_SCRIPT = `
     openLogs: call('openLogs'),
     command: call('command'),
     sendTelemetry: call('sendTelemetry'),
-    sendPreview: call('sendPreview'),
     sendEvent: call('sendEvent'),
     sendCommandResult: call('sendCommandResult'),
     notifyReady: call('notifyReady'),
@@ -81,8 +80,6 @@ export class FakeMain {
     this.pages = { control: null, player: null };
     this.telemetry = null;
     this.events = [];
-    this.previewFrames = 0;
-    this.lastPreview = null;
     this.logs = [];
     this.dialogScript = { video: [], music: [], track: [], open: [], save: [], ...dialogScript };
     this.quitRequested = false;
@@ -261,12 +258,6 @@ export class FakeMain {
           this.store.saveSession(this.session.get(), false);
         }
         this.emit('control', CH.evtTelemetry, t);
-      },
-      sendPreview: (role, frame) => {
-        if (role !== 'player') return;
-        this.previewFrames += 1;
-        this.lastPreview = frame;
-        this.emit('control', CH.evtPreview, frame);
       },
       sendEvent: (role, event) => {
         if (role !== 'player') return;

@@ -25,6 +25,8 @@ export const PAUSE_PRE_ROLL = 3;
 export const TEST_PRE_ROLL = 10;
 /** Через сколько секунд после «Продолжить» тест завершается автоматически. */
 export const TEST_AUTO_FINISH = 8;
+/** На сколько секунд впереди текущей позиции показывается превью «что дальше». */
+export const LOOK_AHEAD = 10;
 
 export type PauseIssueField =
   | 'name'
@@ -175,6 +177,19 @@ export function findNextPause(pauses: readonly PauseItem[], position: number): P
     if (p.start > position - NEXT_EPS) return p;
   }
   return null;
+}
+
+/**
+ * Позиция для превью «что будет дальше»: на LOOK_AHEAD секунд впереди текущей.
+ * Пропускаемые участки пауз [start, end) зрители не увидят, поэтому, если
+ * позиция попадает внутрь такого участка, показывается первый кадр после него.
+ */
+export function lookAheadPosition(pauses: readonly PauseItem[], position: number, duration: number | null, ahead = LOOK_AHEAD): number {
+  let t = Math.max(0, position) + ahead;
+  const hit = findPauseAt(pauses, t);
+  if (hit) t = hit.end;
+  if (duration !== null && Number.isFinite(duration) && duration > 0) t = Math.min(t, Math.max(0, duration - 0.05));
+  return t;
 }
 
 /** Предыдущая пауза: последняя, начало которой раньше позиции. */

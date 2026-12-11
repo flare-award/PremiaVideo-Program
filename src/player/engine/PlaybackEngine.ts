@@ -21,6 +21,7 @@ import {
   findPauseAt,
   findPrevPause,
   getEffectivePauses,
+  lookAheadPosition,
   preRollPosition,
   resolveSeekTarget,
   testStartPosition,
@@ -35,13 +36,12 @@ import type {
   PlayerCommand,
   PlayerEvent,
   PlayerTelemetry,
-  PreviewFrame,
   Project,
   SessionState,
   TestPhase,
 } from '../../shared/types';
 import { MusicEngine } from './MusicEngine';
-import { PreviewPublisher } from './PreviewPublisher';
+import { VideoAudio } from './VideoAudio';
 import { VideoChannel, type FrameInfo } from './VideoChannel';
 
 // ───────────────────────── Константы ─────────────────────────
@@ -79,12 +79,9 @@ const TICK_MS = 8;
 /** Частота телеметрии при движении и в покое. */
 const TELEMETRY_FAST_MS = 50;
 const TELEMETRY_SLOW_MS = 500;
-const PREVIEW_WIDTH = 480;
-const PREVIEW_HEIGHT = 270;
 
 export interface PlayerBridge {
   sendTelemetry(telemetry: PlayerTelemetry): void;
-  sendPreview(frame: PreviewFrame): void;
   sendEvent(event: PlayerEvent): void;
   log(level: LogLevel, message: string, meta?: unknown): void;
 }
@@ -158,7 +155,7 @@ export class PlaybackEngine {
   /** Журнал отправленных событий с отметками времени (для диагностики). */
   private readonly eventLog: { at: number; wall: number; type: string }[] = [];
   private readonly music = new MusicEngine();
-  private readonly preview: PreviewPublisher;
+  private readonly audio: VideoAudio;
 
   private topIndex = 0;
   private project: Project;
@@ -244,13 +241,14 @@ export class PlaybackEngine {
       ch.onPlay = () => this.handleExternalPlay(ch);
     }
 
-    this.preview = new PreviewPublisher(
-      PREVIEW_WIDTH,
-      PREVIEW_HEIGHT,
-      () => ({ video: this.top.el, black: this.blackout, position: this.currentPosition() }),
-      (frame) => this.bridge.sendPreview(frame),
+    this.audio = new VideoAudio(
+      [init.videos[0], init.videos[1]],
+      {
+        enabled: init.project.settings.audioLeveling,
+        volume: this.volume,
+        muted: this.muted,
+      },
     );
-    this.preview.setEnabled(init.project.settings.previewEnabled);
     this.applyLayers();
     this.applyVolume();
     this.setupMediaSession();
@@ -259,7 +257,6 @@ export class PlaybackEngine {
   // ───────────────────────── Инициализация ─────────────────────────
 
   async init(session: SessionState): Promise<void> {
-    this.preview.start();
     this.tickTimer = window.setInterval(this.tick, TICK_MS);
     this.telemetryTimer = window.setInterval(this.telemetryTick, TELEMETRY_FAST_MS);
     this.recomputePauses();
@@ -283,7 +280,7 @@ export class PlaybackEngine {
     if (this.telemetryTimer !== null) clearInterval(this.telemetryTimer);
     this.clearTestTimer();
     this.music.dispose();
-    this.preview.dispose();
+    this.audio.dispose();
     for (const ch of this.channels) ch.dispose();
   }
 
@@ -294,7 +291,7 @@ export class PlaybackEngine {
     const prev = this.project;
     this.project = project;
     this.recomputePauses();
-    this.preview.setEnabled(project.settings.previewEnabled);
+    this.audio.setEnabled(project.settings.audioLeveling);
 
     const active = this.activePause;
     if (active) {
@@ -410,9 +407,6 @@ export class PlaybackEngine {
           this.muted = cmd.muted;
           this.applyVolume();
           this.emit();
-          return { ok: true };
-        case 'requestFrame':
-          this.preview.requestFrame();
           return { ok: true };
         case 'reload':
           return await this.reload();
@@ -574,6 +568,7 @@ export class PlaybackEngine {
       this.recomputeNext();
       this.preloadNextMusic();
       this.emit();
+      await this.prepareAudio();
       try {
         await this.playTop();
       } catch (e) {
@@ -663,6 +658,7 @@ export class PlaybackEngine {
         this.emit();
         this.emitEvent({ type: 'pauseResumed', pauseId: p.id, from, to: p.end, frameTime: this.lastResumeFrameTime });
         if (this.test?.pauseId === p.id) this.setTestPhase('resumed');
+        await this.prepareAudio();
         try {
           await this.playTop();
         } catch (e) {
@@ -728,6 +724,7 @@ export class PlaybackEngine {
       if (shouldPlay) {
         this.status = 'playing';
         this.preloadNextMusic();
+        await this.prepareAudio();
         try {
           await this.playTop();
         } catch (e) {
@@ -866,12 +863,15 @@ export class PlaybackEngine {
         const token = this.opToken;
         void this.prepareResume(pause, token);
       } else if (restore.status === 'playing') {
+        // Сеанс сохранён во время воспроизведения — показ продолжается сам.
         this.status = 'playing';
+        await this.prepareAudio();
         try {
           await this.playTop();
         } catch (e) {
           this.status = 'paused';
           this.logError('restorePlay', e);
+          this.emitEvent({ type: 'warning', message: 'Не удалось запустить видео автоматически — нажмите «Play»' });
         }
       } else if (restore.status === 'ended') {
         this.status = 'ended';
@@ -1413,7 +1413,19 @@ export class PlaybackEngine {
   private swap(): void {
     this.topIndex = 1 - this.topIndex;
     this.applyLayers();
-    this.preview.requestFrame();
+  }
+
+  /**
+   * Подготовка звука перед запуском видео. Сбой подготовки не отменяет показ:
+   * звук пойдёт напрямую, без выравнивания громкости.
+   */
+  private async prepareAudio(): Promise<void> {
+    if (!this.project.settings.audioLeveling) return;
+    try {
+      await this.audio.prepare();
+    } catch (e) {
+      this.logError('audio', e);
+    }
   }
 
   private applyLayers(): void {
@@ -1422,10 +1434,7 @@ export class PlaybackEngine {
   }
 
   private applyVolume(): void {
-    for (const ch of this.channels) {
-      ch.el.volume = this.volume;
-      ch.el.muted = this.muted;
-    }
+    this.audio.setVolume(this.volume, this.muted);
   }
 
   private setBlackout(on: boolean): void {
@@ -1436,7 +1445,6 @@ export class PlaybackEngine {
 
   private applyBlackout(): void {
     this.blackoutEl.style.display = this.blackout ? 'block' : 'none';
-    this.preview.requestFrame();
   }
 
   private applyEndBehavior(): void {
@@ -1560,6 +1568,7 @@ export class PlaybackEngine {
       test: this.test ? { pauseId: this.test.pauseId, phase: this.test.phase, remaining: this.test.remaining } : null,
       volume: this.volume,
       muted: this.muted,
+      leveler: this.audio.snapshot(),
       droppedFrames: quality?.droppedVideoFrames ?? 0,
       sentAt: Date.now(),
     };
@@ -1634,7 +1643,7 @@ export class PlaybackEngine {
     lastStop: () => (this.lastStop ? { ...this.lastStop } : null),
     frames: () => this.frameLog.map((e) => ({ ...e })),
     music: () => this.music.debugTap(),
-    preview: () => ({ ...this.preview.stats }),
+    audio: () => this.audio.debug(),
     stage: () => this.stage,
   };
 }

@@ -117,7 +117,6 @@ describe('Preload-скрипт', () => {
         'quit',
         'sendCommandResult',
         'sendEvent',
-        'sendPreview',
         'sendTelemetry',
         'setPlayerDisplay',
         'setPlayerFullscreen',

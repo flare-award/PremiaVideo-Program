@@ -3,14 +3,15 @@
  * Он не меняет поведение, а только записывает то, что происходит на экране:
  *  - каждый кадр, показанный видеоэлементами (requestVideoFrameCallback);
  *  - текущее значение усиления музыки (AudioParam);
- *  - события, телеметрию и превью, приходящие в пульт;
- *  - факты создания аудиоконтекстов и аудиоэлементов (для проверки маршрутизации звука).
+ *  - события и телеметрию, приходящие в пульт;
+ *  - факты создания аудиоконтекстов, аудиоэлементов и модулей AudioWorklet
+ *    (для проверки маршрутизации звука).
  */
 
 export const RECORDER_SCRIPT = `(() => {
   const obs = {
-    frames: [], gain: [], z: [], events: [], telemetry: [], previews: 0, lastPreview: null,
-    audioContexts: 0, audioElements: 0, mediaElementSources: 0, csp: [], pageErrors: [],
+    frames: [], gain: [], z: [], events: [], telemetry: [], leveler: null,
+    audioContexts: 0, audioElements: 0, mediaElementSources: 0, workletModules: 0, workletNodes: 0, csp: [], pageErrors: [],
   };
   document.addEventListener('securitypolicyviolation', (e) => obs.csp.push(e.violatedDirective + ': ' + (e.blockedURI || e.sourceFile || '')));
   window.__obs = obs;
@@ -28,11 +29,8 @@ export const RECORDER_SCRIPT = `(() => {
           test: t.test, blackout: t.blackout, dropped: t.droppedFrames, standby: t.standby,
           holdFrameTime: t.holdFrameTime, frameRate: t.frameRate,
         });
+        obs.leveler = t.leveler ? { ...t.leveler } : null;
         if (obs.telemetry.length > 40000) obs.telemetry.splice(0, 20000);
-      });
-      f.on('flare:evt:preview', (p) => {
-        obs.previews += 1;
-        obs.lastPreview = { seq: p.seq, position: p.position, black: p.black, mime: p.mime, data: p.data, at: Date.now() };
       });
     }
   } catch (e) { /* ignore */ }
@@ -47,6 +45,20 @@ export const RECORDER_SCRIPT = `(() => {
     AC.prototype.createMediaElementSource = function (el) {
       obs.mediaElementSources += 1;
       return createSource.call(this, el);
+    };
+  }
+  // Регулятор громкости — модуль AudioWorklet: считаем его загрузку и создание узлов.
+  if (window.AudioWorklet && AudioWorklet.prototype.addModule) {
+    const addModule = AudioWorklet.prototype.addModule;
+    AudioWorklet.prototype.addModule = function (url, options) {
+      obs.workletModules += 1;
+      return addModule.call(this, url, options);
+    };
+  }
+  const NativeWorkletNode = window.AudioWorkletNode;
+  if (NativeWorkletNode) {
+    window.AudioWorkletNode = class extends NativeWorkletNode {
+      constructor(...args) { super(...args); obs.workletNodes += 1; }
     };
   }
   const NativeAudio = window.Audio;

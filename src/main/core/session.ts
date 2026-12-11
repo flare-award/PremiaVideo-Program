@@ -43,6 +43,10 @@ export class SessionTracker {
 
   /** Обновляет состояние по телеметрии плеера. Возвращает true, если статус изменился. */
   update(t: PlayerTelemetry): boolean {
+    // Пока плеер загружает видео, состояние показа не определено: сохранённые
+    // позиция и статус не затираются, иначе перезапуск окна плеера или
+    // приложения во время загрузки потерял бы их (и автозапуск после восстановления).
+    if (t.status === 'loading') return false;
     const status = statusFromTelemetry(t);
     const changed = status !== this.state.status || t.activePauseId !== this.state.activePauseId;
     if (!t.seeking && Number.isFinite(t.position)) this.state.position = Math.max(0, t.position);

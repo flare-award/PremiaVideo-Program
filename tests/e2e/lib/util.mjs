@@ -152,7 +152,7 @@ export class Session {
         snap: d.snapshot(),
         state: d.state(),
         channels: d.channels(),
-        preview: d.preview(),
+        audio: d.audio(),
         commands: d.commands(),
         frames: d.frames(),
         events: d.events(),
@@ -179,11 +179,12 @@ export class Session {
         gain: o.gain,
         events: o.events,
         telemetry: o.telemetry,
-        previews: o.previews,
-        lastPreview: o.lastPreview,
+        leveler: o.leveler,
         audioContexts: o.audioContexts,
         audioElements: o.audioElements,
         mediaElementSources: o.mediaElementSources,
+        workletModules: o.workletModules,
+        workletNodes: o.workletNodes,
         csp: o.csp,
         pageErrors: o.pageErrors,
       };
@@ -377,6 +378,46 @@ export class Session {
   async close() {
     await this.driver.close();
   }
+}
+
+/**
+ * Номер кадра из изображения пульта (data URL): декодирование выполняется в
+ * браузере, поскольку JPEG без декодера в Node не прочитать.
+ */
+export async function readImageFrame(page, selector) {
+  return page.evaluate(async (sel) => {
+    const img = document.querySelector(sel);
+    if (!img || !img.src.startsWith('data:image/')) return null;
+    const bmp = await createImageBitmap(img);
+    const w = 480;
+    const h = 270;
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    // Геометрия полосы та же, что в lib/png.mjs (исходные координаты 1280×720).
+    const ref = { width: 1280, height: 720, x0: 32, y0: 32, size: 32, pitch: 40, blocks: 16 };
+    const sx = w / ref.width;
+    const sy = h / ref.height;
+    const side = Math.max(2, Math.round(ref.size * sx * 0.4));
+    const half = Math.floor(side / 2);
+    let frame = 0;
+    for (let i = 0; i < ref.blocks; i++) {
+      const cx = Math.round((ref.x0 + i * ref.pitch + ref.size / 2) * sx);
+      const cy = Math.round((ref.y0 + ref.size / 2) * sy);
+      let sum = 0;
+      let n = 0;
+      for (let y = Math.max(0, cy - half); y <= Math.min(h - 1, cy + half); y++) {
+        for (let x = Math.max(0, cx - half); x <= Math.min(w - 1, cx + half); x++) {
+          const k = (y * w + x) * 4;
+          sum += 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2];
+          n++;
+        }
+      }
+      frame = frame * 2 + (sum / n > 128 ? 1 : 0);
+    }
+    return { frame, width: bmp.width, height: bmp.height, kind: img.src.slice(5, img.src.indexOf(';')) };
+  }, selector);
 }
 
 export async function openSession(ctx, { project = null, dialogScript = {}, dir = null, seed = true, controlViewport } = {}) {

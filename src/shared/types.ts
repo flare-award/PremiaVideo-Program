@@ -51,8 +51,10 @@ export interface ProjectSettings {
   fullscreenOnOpen: boolean;
   /** Плеер поверх всех окон (только если пульт на другом мониторе). */
   playerAlwaysOnTop: boolean;
-  /** Показывать превью в пульте. */
+  /** Показывать в пульте превью «что дальше» (видео на 10 секунд вперёд). */
   previewEnabled: boolean;
+  /** Выравнивать громкость звука видео (речь и музыка на одном уровне). */
+  audioLeveling: boolean;
   /** Что показывать после окончания видео. */
   endBehavior: EndBehavior;
   /** Громкость звука видео, 0..1. */
@@ -180,6 +182,18 @@ export interface MusicSnapshot {
   backend: 'buffer' | 'element' | 'raw' | null;
 }
 
+export type LevelerMode = 'off' | 'worklet' | 'compressor';
+
+/** Состояние выравнивания громкости звука видео. */
+export interface LevelerSnapshot {
+  /** Включено ли выравнивание в настройках. */
+  enabled: boolean;
+  /** Каким способом выполняется выравнивание. */
+  mode: LevelerMode;
+  /** Текущее усиление регулятора, дБ (0, если выравнивание не выполняется). */
+  gainDb: number;
+}
+
 export type TestPhase = 'seek' | 'playing' | 'pause' | 'resumed' | 'done';
 
 export interface TestSnapshot {
@@ -217,6 +231,8 @@ export interface PlayerTelemetry {
   test: TestSnapshot | null;
   volume: number;
   muted: boolean;
+  /** Выравнивание громкости звука видео. */
+  leveler: LevelerSnapshot;
   /** Количество пропущенных кадров (по данным браузера). */
   droppedFrames: number;
   /** Метка времени отправки, мс. */
@@ -246,7 +262,6 @@ export type PlayerCommand =
   | { type: 'setMarkupMode'; on: boolean }
   | { type: 'setVolume'; volume: number }
   | { type: 'setMuted'; muted: boolean }
-  | { type: 'requestFrame' }
   | { type: 'reload' };
 
 export interface CommandResult {
@@ -272,18 +287,6 @@ export type PlayerEvent =
   | { type: 'testFinished'; pauseId: string; restoredPosition: number }
   | { type: 'standbyLate'; pauseId: string; seekMs: number }
   | { type: 'warning'; message: string };
-
-/** Превью-кадр, передаваемый из окна плеера в пульт. */
-export interface PreviewFrame {
-  seq: number;
-  mime: string;
-  /** Данные изображения в base64. */
-  data: string;
-  width: number;
-  height: number;
-  position: number;
-  black: boolean;
-}
 
 export interface PickResult {
   canceled: boolean;

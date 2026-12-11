@@ -230,6 +230,14 @@ describe('состояние сеанса', () => {
     expect(tracker.update(telemetry({ status: 'playing', position: 10, activePauseId: 'pau-1' }))).toBe(true);
   });
 
+  it('не затирает сохранённое состояние, пока плеер загружает видео', () => {
+    const tracker = new SessionTracker();
+    tracker.restore({ position: 12.5, status: 'playing', activePauseId: null, updatedAt: 1 });
+    const loading = { status: 'loading', position: 0, seeking: false, activePauseId: null } as PlayerTelemetry;
+    expect(tracker.update(loading)).toBe(false);
+    expect(tracker.get()).toMatchObject({ position: 12.5, status: 'playing', activePauseId: null });
+  });
+
   it('восстанавливает сохранённое состояние', () => {
     const tracker = new SessionTracker();
     tracker.restore({ position: -5, status: 'pauseActive', activePauseId: 'pau-1', updatedAt: 1 });

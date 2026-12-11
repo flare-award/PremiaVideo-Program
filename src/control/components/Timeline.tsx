@@ -1,13 +1,17 @@
 /**
- * Шкала времени: позиция, паузы и их состояния, перемотка кликом и перетаскиванием.
+ * Шкала времени: лента кадров видео, позиция, паузы и их состояния,
+ * перемотка кликом и перетаскиванием.
  */
 
-import { type JSX, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { getEffectivePauses, pauseVisualState, validatePauses } from '../../shared/pauseMath';
 import { clamp, formatTimecode } from '../../shared/timecode';
+import { useFrameStrip } from '../frameHooks';
 import { useStore } from '../store';
 
 const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+/** Ширина одного кадра ленты (16:9 при высоте дорожки 72 px). */
+const FRAME_SLOT_WIDTH = 128;
 
 function pickStep(duration: number): number {
   for (const s of TICK_STEPS) if (duration / s <= 12) return s;
@@ -38,6 +42,32 @@ export function Timeline(): JSX.Element {
   const lastSent = useRef(0);
   const [drag, setDrag] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [slots, setSlots] = useState(0);
+  const frames = useFrameStrip(project.video?.path ?? null, duration, slots);
+
+  // Число кадров ленты подбирается под ширину дорожки; при изменении размеров
+  // окна лента пересчитывается с небольшой задержкой.
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    let timer: number | null = null;
+    const measure = (): void => {
+      const width = el.clientWidth;
+      const n = width > 0 ? Math.max(1, Math.round(width / FRAME_SLOT_WIDTH)) : 0;
+      setSlots((prev) => (prev === n ? prev : n));
+    };
+    const schedule = (): void => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(measure, 150);
+    };
+    measure();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
 
   const timeAt = (clientX: number): number => {
     const el = trackRef.current;
@@ -112,6 +142,16 @@ export function Timeline(): JSX.Element {
           onPointerCancel={() => setDrag(null)}
           onPointerLeave={() => setHover(null)}
         >
+          {duration > 0 && (
+            <div className="tl-frames" aria-hidden="true" data-testid="timeline-frames">
+              {frames.map((src, i) => (
+                <span key={i} className="tl-frame">
+                  {src && <img src={src} alt="" draggable={false} data-frame-time={(((i + 0.5) / frames.length) * duration).toFixed(3)} />}
+                </span>
+              ))}
+            </div>
+          )}
+
           {duration > 0 && <div className="tl-progress" style={{ width: `${clamp((shown / duration) * 100, 0, 100)}%` }} />}
 
           {duration > 0 &&
@@ -145,7 +185,7 @@ export function Timeline(): JSX.Element {
 
           {duration > 0 && (
             <div className="tl-head" style={{ left: `${clamp((shown / duration) * 100, 0, 100)}%` }} data-testid="playhead">
-              <span className="tl-head-label">{formatTimecode(shown)}</span>
+              <span className={`tl-head-label${shown / duration < 0.06 ? ' align-left' : shown / duration > 0.94 ? ' align-right' : ''}`}>{formatTimecode(shown)}</span>
             </div>
           )}
 

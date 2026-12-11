@@ -5,6 +5,7 @@
 
 import { type JSX, useEffect, useState } from 'react';
 import { MAX_FADE } from '../../shared/pauseMath';
+import type { LevelerSnapshot } from '../../shared/types';
 import { useStore } from '../store';
 import { IconFilm, IconMusic, IconTrash, IconUpload } from './Icons';
 
@@ -56,6 +57,14 @@ function NumberSetting({
       />
     </label>
   );
+}
+
+/** Состояние выравнивания громкости звука видео. */
+function levelerText(leveler: LevelerSnapshot | undefined): string {
+  if (!leveler || leveler.mode === 'off') return 'Регулятор включится при запуске видео';
+  if (leveler.mode === 'compressor') return 'Регулятор громкости недоступен — работает компрессор';
+  const db = leveler.gainDb;
+  return `Регулятор работает: усиление ${db > 0 ? '+' : ''}${db.toFixed(1).replace('.', ',')} дБ`;
 }
 
 export function FilesPanel(): JSX.Element {
@@ -215,7 +224,7 @@ export function FilesPanel(): JSX.Element {
             </label>
             <label className="check">
               <input type="checkbox" checked={settings.previewEnabled} onChange={(e) => setSetting('previewEnabled', e.target.checked)} data-testid="setting-previewEnabled" />
-              <span>Показывать превью экрана зала в пульте</span>
+              <span>Показывать в пульте кадр «что дальше» (на 10 секунд вперёд)</span>
             </label>
           </div>
         </div>
@@ -256,6 +265,15 @@ export function FilesPanel(): JSX.Element {
             <NumberSetting label="Громкость музыки для новых пауз" value={Math.round(settings.defaultMusicVolume * 100)} min={0} max={100} step={1} suffix="%" onCommit={(v) => setSetting('defaultMusicVolume', v / 100)} />
             <NumberSetting label="Fade in по умолчанию" value={settings.defaultFadeIn} min={0} max={MAX_FADE} step={0.1} suffix="с" onCommit={(v) => setSetting('defaultFadeIn', v)} />
             <NumberSetting label="Fade out по умолчанию" value={settings.defaultFadeOut} min={0} max={MAX_FADE} step={0.1} suffix="с" onCommit={(v) => setSetting('defaultFadeOut', v)} />
+            <label className="check">
+              <input type="checkbox" checked={settings.audioLeveling} onChange={(e) => setSetting('audioLeveling', e.target.checked)} data-testid="setting-audioLeveling" />
+              <span>Выравнивать громкость звука видео (речь и музыка на одном уровне)</span>
+            </label>
+            {settings.audioLeveling && (
+              <div className="dim" data-testid="leveler-status">
+                {levelerText(telemetry?.leveler)}
+              </div>
+            )}
             <label className="check">
               <input type="checkbox" checked={settings.hardwareAcceleration} onChange={(e) => setSetting('hardwareAcceleration', e.target.checked)} />
               <span>Аппаратное ускорение видео (применится после перезапуска)</span>

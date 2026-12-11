@@ -54,7 +54,6 @@ async function main(): Promise<void> {
     videos: [videoA, videoB],
     bridge: {
       sendTelemetry: (telemetry) => bridge.sendTelemetry(telemetry),
-      sendPreview: (frame) => bridge.sendPreview(frame),
       sendEvent: (event) => bridge.sendEvent(event),
       log: (level, message, meta) => bridge.log(level, message, meta),
     },

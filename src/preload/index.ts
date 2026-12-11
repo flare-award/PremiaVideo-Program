@@ -36,7 +36,6 @@ const CH = {
   playerCommandResult: 'flare:player:command-result',
   // Сообщения от плеера (send)
   playerTelemetry: 'flare:player:telemetry',
-  playerPreview: 'flare:player:preview',
   playerEvent: 'flare:player:event',
   playerReady: 'flare:player:ready',
   log: 'flare:log',
@@ -44,7 +43,6 @@ const CH = {
   evtProjectChanged: 'flare:evt:project-changed',
   evtPlayerState: 'flare:evt:player-state',
   evtTelemetry: 'flare:evt:telemetry',
-  evtPreview: 'flare:evt:preview',
   evtPlayerEvent: 'flare:evt:player-event',
   evtCommand: 'flare:evt:command',
   evtDisplays: 'flare:evt:displays',
@@ -72,7 +70,6 @@ const bridge: FlareBridge = {
   openLogs: () => ipcRenderer.invoke(CH.appOpenLogs),
   command: (cmd) => ipcRenderer.invoke(CH.playerCommand, cmd),
   sendTelemetry: (telemetry) => ipcRenderer.send(CH.playerTelemetry, telemetry),
-  sendPreview: (frame) => ipcRenderer.send(CH.playerPreview, frame),
   sendEvent: (event) => ipcRenderer.send(CH.playerEvent, event),
   sendCommandResult: (id, result) => ipcRenderer.send(CH.playerCommandResult, id, result),
   notifyReady: () => ipcRenderer.send(CH.playerReady),

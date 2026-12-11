@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkSkipped } from '../lib/analysis.mjs';
 import { LONG_FPS, LONG_SEGMENT_FRAMES, longFrameTimes } from '../lib/media.mjs';
-import { Checks, makeTempDir, openSession, seedProject, sleep, waitFor } from '../lib/util.mjs';
+import { Checks, makeTempDir, openSession, readImageFrame, seedProject, sleep, waitFor } from '../lib/util.mjs';
 
 const FPS = 30;
 const frameOf = (t, fps = FPS) => Math.floor(t * fps + 1e-6);
@@ -219,7 +219,10 @@ export async function audioRouting(ctx) {
     const d3 = await s.debug();
     c.eq(d3.music.backend, 'buffer', 'короткий трек воспроизводится из декодированного буфера');
     c.eq(obs1.audioContexts, 1, 'создан ровно один AudioContext');
-    c.eq(obs1.mediaElementSources, 0, 'звук музыки не идёт через отдельный аудиоэлемент');
+    c.eq(obs1.mediaElementSources, 2, 'звук музыки не идёт через отдельный аудиоэлемент (к цепочке подключены только два видеоэлемента)');
+    c.eq(d3.audio.mode, 'worklet', 'звук видео выравнивается регулятором громкости (AudioWorklet)');
+    c.eq(d3.audio.routed, 2, 'оба видеоэлемента подключены к цепочке выравнивания');
+    c.eq(obs1.workletModules, 1, 'модуль регулятора загружен один раз');
     c.eq(d3.snap.music.trackId, 'trk-10', 'играет трек, указанный в паузе');
     c.near(d3.snap.music.gain, 0.5, 0.01, 'громкость музыки соответствует настройке паузы (50 %)');
 
@@ -227,6 +230,16 @@ export async function audioRouting(ctx) {
     c.ok(['stopped', 'off'].includes(await musicState(s)), 'команда stopMusic останавливает музыку');
     const again = await s.command({ type: 'stopMusic' });
     c.ok(again.ok === false && /не воспроизводится/i.test(again.error ?? ''), 'повторная остановка музыки отклонена', again.error ?? '');
+
+    // Громкость оператора и выключение звука работают поверх выравнивания громкости.
+    await s.commandOk({ type: 'setVolume', volume: 0.35 });
+    await waitFor(async () => Math.abs((await s.debug()).audio.outGain - 0.35) < 0.01, { timeout: 3000, message: 'громкость на выходе цепочки' });
+    c.ok(true, 'громкость оператора применяется после выравнивания');
+    await s.commandOk({ type: 'setMuted', muted: true });
+    await waitFor(async () => (await s.debug()).audio.outGain < 0.01, { timeout: 3000, message: 'выключение звука' });
+    c.ok(true, 'выключение звука работает после выравнивания');
+    await s.commandOk({ type: 'setMuted', muted: false });
+    await s.commandOk({ type: 'setVolume', volume: 1 });
 
     // 2. Пауза без музыки.
     await s.commandThenEvent({ type: 'continue' }, 'pauseResumed', { timeout: 8000 });
@@ -280,8 +293,97 @@ export async function audioRouting(ctx) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+export async function audioLeveling(ctx) {
+  const c = new Checks('audio-leveling', 'Выравнивание громкости: громкий звук опускается, тихий поднимается');
+  const audio = async (s) => (await s.debug()).audio;
+  const TARGET = -18;
+  /** Ждёт, пока регулятор установит усиление по измеренной громкости. */
+  const settled = (s, predicate, message) =>
+    waitFor(
+      async () => {
+        const a = await audio(s);
+        if (a.mode !== 'worklet' || !predicate(a)) return false;
+        const expected = Math.min(15, Math.max(-12, TARGET - a.loudness));
+        return Math.abs(a.gainDb - expected) < 1 ? a : false;
+      },
+      { timeout: 15000, message },
+    );
+
+  // 1. Обычный ролик: звук около цели, регулятор почти не вмешивается.
+  let s = await openSession(ctx, { project: ctx.makeProject({ video: ctx.media.video }) });
+  try {
+    await s.openPlayer();
+    c.eq((await audio(s)).attached, false, 'до запуска видео цепочка выравнивания не создаётся');
+    await s.commandOk({ type: 'play' });
+    const a = await settled(s, (x) => x.loudness > -24 && x.loudness < -14, 'измерение громкости');
+    c.ok(a.loudness > -24 && a.loudness < -14, 'измерена громкость звука видео', `${a.loudness.toFixed(1)} LUFS`);
+    c.near(a.gainDb, TARGET - a.loudness, 1, 'усиление равно разности цели и измеренной громкости');
+    const obs = await s.obs('player');
+    c.eq(obs.workletModules, 1, 'модуль регулятора загружен один раз');
+    c.eq(obs.workletNodes, 1, 'создан один узел регулятора');
+    c.eq(obs.csp.length, 0, 'загрузка модуля регулятора не нарушает CSP', obs.csp.join(' | '));
+
+    // Настройка выключается на ходу — звук идёт мимо регулятора.
+    await s.click('tab-files');
+    const status = (await s.textById('leveler-status')) ?? '';
+    c.ok(/Регулятор работает/.test(status), 'пульт показывает состояние регулятора', status);
+    await s.control.click('[data-testid="setting-audioLeveling"]');
+    await waitFor(async () => (await s.obs('control')).leveler?.mode === 'off', { timeout: 5000, message: 'выравнивание выключено' });
+    c.ok(true, 'настройка выключает выравнивание без перезапуска');
+    await s.control.click('[data-testid="setting-audioLeveling"]');
+    await waitFor(async () => (await s.obs('control')).leveler?.mode === 'worklet', { timeout: 5000, message: 'выравнивание включено' });
+    c.ok(true, 'настройка включает выравнивание обратно');
+    c.eq((await s.obs('player')).pageErrors.length, 0, 'нет ошибок в плеере');
+  } finally {
+    await s.close();
+  }
+
+  // 2. Громкий ролик (+18 дБ): регулятор опускает звук до нижней границы.
+  s = await openSession(ctx, { project: ctx.makeProject({ video: ctx.media.videoLoud }) });
+  try {
+    await s.openPlayer();
+    await s.commandOk({ type: 'play' });
+    const a = await settled(s, (x) => x.loudness > -10, 'ослабление громкого сигнала');
+    c.ok(a.loudness > -10, 'измерена громкость громкого сигнала', `${a.loudness.toFixed(1)} LUFS`);
+    c.near(a.gainDb, -12, 1, 'громкий звук опущен до нижней границы (−12 дБ)');
+  } finally {
+    await s.close();
+  }
+
+  // 3. Тихий ролик (−26 дБ): регулятор поднимает звук до верхней границы.
+  s = await openSession(ctx, { project: ctx.makeProject({ video: ctx.media.videoQuiet }) });
+  try {
+    await s.openPlayer();
+    await s.commandOk({ type: 'play' });
+    const a = await settled(s, (x) => x.loudness < -40, 'усиление тихого сигнала');
+    c.ok(a.loudness < -40, 'измерена громкость тихого сигнала', `${a.loudness.toFixed(1)} LUFS`);
+    c.near(a.gainDb, 15, 1, 'тихий звук поднят до верхней границы (+15 дБ)');
+    c.eq((await s.obs('player')).pageErrors.length, 0, 'нет ошибок в плеере');
+  } finally {
+    await s.close();
+  }
+
+  // 4. Выравнивание выключено: звук идёт напрямую через видеоэлементы.
+  s = await openSession(ctx, { project: ctx.makeProject({ video: ctx.media.video, settings: { audioLeveling: false } }) });
+  try {
+    await s.openPlayer();
+    await s.commandOk({ type: 'play' });
+    await waitFor(async () => (await s.position()) > 1, { timeout: 8000, message: 'воспроизведение' });
+    c.eq((await audio(s)).attached, false, 'при выключенной настройке цепочка не создаётся');
+    c.eq((await s.obs('player')).mediaElementSources, 0, 'звук видео не подключается к Web Audio');
+    await s.commandOk({ type: 'setVolume', volume: 0.35 });
+    const d = await s.debug();
+    c.ok(d.channels.every((ch) => Math.abs(ch.volume - 0.35) < 1e-6), 'громкость применяется к видеоэлементам напрямую');
+  } finally {
+    await s.close();
+  }
+  return c;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 export async function startupSettings(ctx) {
-  const c = new Checks('startup-settings', 'Настройки запуска: плеер при старте, полный экран, превью, громкость');
+  const c = new Checks('startup-settings', 'Настройки запуска: плеер при старте, полный экран, превью «что дальше», громкость');
   const project = ctx.makeProject({
     video: ctx.media.video,
     settings: { openPlayerOnStart: true, fullscreenOnOpen: true, previewEnabled: true, videoVolume: 0.4 },
@@ -297,12 +399,19 @@ export async function startupSettings(ctx) {
     c.ok(!/НЕТ ВИДЕО/.test(chips), 'пульт видит открытый плеер', chips);
     const d0 = await s.debug();
     c.ok(d0.channels.every((ch) => Math.abs(ch.volume - 0.4) < 1e-6), 'громкость видео взята из настроек проекта (40 %)');
-    await waitFor(async () => (await s.obs('control')).lastPreview, { timeout: 8000, message: 'первый кадр превью' });
-    const first = (await s.obs('control')).lastPreview;
-    const imgSrc = await s.control.$eval('.preview img', (el) => el.getAttribute('src') ?? '');
-    c.ok(first.mime === 'image/jpeg' && first.data.length > 1000 && imgSrc.startsWith('data:image/jpeg;base64,'), 'пульт получает превью экрана зала', `${first.mime}, ${first.data.length} симв.`);
+    // Превью «что дальше»: кадр на 10 секунд впереди текущей позиции.
+    await waitFor(() => s.exists('[data-testid="preview-img"]'), { timeout: 15000, message: 'кадр превью' });
+    const previewTime = await s.control.$eval('[data-testid="preview"]', (el) => Number(el.getAttribute('data-preview-time')));
+    c.near(previewTime, 10, 0.01, 'превью показывает позицию на 10 с впереди');
+    const frame0 = await readImageFrame(s.control, '[data-testid="preview-img"]');
+    c.eq(frame0?.frame, frameOf(10), 'в превью кадр №300 (00:10) — проверено по пикселям');
     await s.commandOk({ type: 'play' });
-    await waitFor(async () => (await s.obs('control')).previews > 4, { timeout: 8000, message: 'кадры превью при воспроизведении' });
+    const src1 = await s.control.$eval('[data-testid="preview-img"]', (el) => el.getAttribute('src'));
+    await waitFor(
+      async () => Number(await s.control.$eval('[data-testid="preview"]', (el) => el.getAttribute('data-preview-time'))) > 11,
+      { timeout: 8000, message: 'превью следует за позицией' },
+    );
+    await waitFor(async () => (await s.control.$eval('[data-testid="preview-img"]', (el) => el.getAttribute('src'))) !== src1, { timeout: 8000, message: 'обновление кадра превью' });
     c.ok(true, 'во время воспроизведения превью обновляется');
     await s.commandOk({ type: 'pause' });
 
@@ -315,12 +424,12 @@ export async function startupSettings(ctx) {
     await s.click('tab-files');
     await s.control.click('[data-testid="setting-previewEnabled"]');
     await waitFor(async () => (await s.control.evaluate(async () => (await window.flare.getBootstrap()).project.settings.previewEnabled)) === false, { timeout: 5000, message: 'превью выключено' });
+    await waitFor(async () => !(await s.exists('[data-testid="preview-img"]')), { timeout: 5000, message: 'кадр превью убран' });
+    const overlay = (await s.text('.preview-overlay')) ?? '';
+    c.ok(/отключено/.test(overlay), 'пульт сообщает, что превью отключено', overlay);
     await s.commandOk({ type: 'play' });
-    await sleep(300);
-    const before = (await s.obs('control')).previews;
-    await sleep(1000);
-    const after = (await s.obs('control')).previews;
-    c.eq(after, before, 'после отключения настройки кадры превью не приходят');
+    await sleep(1500);
+    c.ok(!(await s.exists('[data-testid="preview-img"]')), 'после отключения настройки кадры превью не снимаются');
     await s.commandOk({ type: 'pause' });
 
     // Закрытие плеера: позиция сохраняется, окно можно открыть снова.
@@ -424,6 +533,29 @@ export async function recovery(ctx) {
   } finally {
     await s.close();
   }
+
+  // 4. Сеанс во время воспроизведения: показ продолжается автоматически.
+  writeSession({ position: 22.5, status: 'playing', activePauseId: null, cleanExit: true });
+  s = await openSession(ctx, { dir, seed: false });
+  try {
+    await s.openPlayer();
+    await waitFor(async () => (await s.debug()).state.status === 'playing' && (await s.position()) > 23, { timeout: 10000, message: 'автозапуск' });
+    const d = await s.debug();
+    c.eq(d.state.status, 'playing', 'видео запустилось автоматически после восстановления сеанса');
+    c.ok(d.snap.position > 22.5, 'воспроизведение продолжено с сохранённой позиции', d.snap.position.toFixed(2));
+
+    // Закрытие и повторное открытие окна плеера — показ продолжается.
+    await s.click('close-player');
+    await waitFor(() => s.driver.playerPage === null, { message: 'закрытие плеера', timeout: 10000 });
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8'));
+    c.eq(saved.status, 'playing', 'в сеансе сохранён статус воспроизведения');
+    await s.click('open-player');
+    await s.openPlayer();
+    await waitFor(async () => (await s.debug()).state.status === 'playing' && (await s.position()) > saved.position, { timeout: 10000, message: 'автозапуск после повторного открытия' });
+    c.ok(true, 'после повторного открытия плеера показ продолжается автоматически');
+  } finally {
+    await s.close();
+  }
   return c;
 }
 
@@ -524,6 +656,7 @@ export default [
   { id: 'long-video', title: 'Часовое видео: дальние переходы, пауза в середине, конец файла', run: longVideo },
   { id: 'standby', title: 'Резервный видеоэлемент: чередование, длинный GOP, короткое упреждение', run: standby },
   { id: 'audio-routing', title: 'Звук: музыка через Web Audio, громкость видео, ошибки треков', run: audioRouting },
+  { id: 'audio-leveling', title: 'Выравнивание громкости: громкий звук опускается, тихий поднимается', run: audioLeveling },
   { id: 'startup-settings', title: 'Настройки запуска: плеер при старте, полный экран, превью, громкость', run: startupSettings },
   { id: 'recovery', title: 'Восстановление: сеанс, активная пауза, резервная копия проекта', run: recovery },
   { id: 'security', title: 'Безопасность: CSP, доступ к файлам, роли окон', run: security },

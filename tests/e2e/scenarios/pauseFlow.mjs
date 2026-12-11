@@ -434,8 +434,6 @@ export async function videoEnd(ctx) {
     c.ok(scr2.rect.blackout, 'включён чёрный экран');
     const d2 = await s.debug();
     c.ok(d2.channels.some((ch) => ch.paused), 'видео остановлено');
-    await waitFor(async () => (await s.obs('control')).lastPreview?.black === true, { timeout: 5000, message: 'превью чёрное' });
-    c.ok(true, 'превью в пульте тоже чёрное');
 
     await s.control.select('[data-testid="end-behavior"]', 'hold');
     await waitFor(async () => (await s.debug()).snap.blackout === false, { timeout: 5000, message: 'последний кадр' });

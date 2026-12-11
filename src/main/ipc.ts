@@ -12,7 +12,6 @@ import type {
   PlayerCommand,
   PlayerEvent,
   PlayerTelemetry,
-  PreviewFrame,
   Project,
   ProjectPatch,
   RecoveryInfo,
@@ -170,9 +169,6 @@ export class IpcHub {
 
     // Сообщения от плеера
     ipcMain.on(CH.playerTelemetry, (e, t: PlayerTelemetry) => this.onTelemetry(e, t));
-    ipcMain.on(CH.playerPreview, (e, frame: PreviewFrame) => {
-      if (this.isPlayer(e) && frame && typeof frame.data === 'string') this.ctx.windows.sendToControl(CH.evtPreview, frame);
-    });
     ipcMain.on(CH.playerEvent, (e, event: PlayerEvent) => this.onPlayerEvent(e, event));
     ipcMain.on(CH.playerReady, (e) => {
       if (!this.isPlayer(e)) return;

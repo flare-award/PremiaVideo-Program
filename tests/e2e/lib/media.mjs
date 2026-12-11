@@ -156,6 +156,23 @@ async function generateAudio(file, { seconds, frequency, codec }) {
   await run(ffmpegPath, args);
 }
 
+/**
+ * Копия ролика с изменённой громкостью звука (видеопоток копируется): для
+ * проверки выравнивания громкости. Исходный звук — синус амплитудой 1/8
+ * (около −19 LUFS); множитель 8 делает его громким, 0,05 — тихим.
+ */
+async function generateRetunedVideo(file, source, gain) {
+  await run(ffmpegPath, [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-i', source,
+    '-c:v', 'copy',
+    '-af', `volume=${gain}`,
+    '-c:a', 'aac', '-b:a', '96k',
+    '-movflags', '+faststart',
+    file,
+  ]);
+}
+
 let longPts = null;
 
 /**
@@ -195,6 +212,8 @@ export async function ensureMedia({ force = false, long = true } = {}) {
   const files = {
     video: path.join(MEDIA_DIR, 'video-90s.mp4'),
     videoLongGop: path.join(MEDIA_DIR, 'video-90s-gop300.mp4'),
+    videoQuiet: path.join(MEDIA_DIR, 'video-90s-quiet.mp4'),
+    videoLoud: path.join(MEDIA_DIR, 'video-90s-loud.mp4'),
     video1h: path.join(MEDIA_DIR, 'video-1h.mp4'),
     musicShort: path.join(MEDIA_DIR, 'music-3s.wav'),
     music10s: path.join(MEDIA_DIR, 'music-10s.mp3'),
@@ -203,6 +222,8 @@ export async function ensureMedia({ force = false, long = true } = {}) {
   const exists = (f) => fs.existsSync(f) && fs.statSync(f).size > 0;
   if (force || !exists(files.video)) await generateVideo(files.video, { seconds: 90, gop: 30 });
   if (force || !exists(files.videoLongGop)) await generateVideo(files.videoLongGop, { seconds: 90, gop: 300, crf: 24 });
+  if (force || !exists(files.videoQuiet)) await generateRetunedVideo(files.videoQuiet, files.video, 0.05);
+  if (force || !exists(files.videoLoud)) await generateRetunedVideo(files.videoLoud, files.video, 8);
   if (force || !exists(files.musicShort)) await generateAudio(files.musicShort, { seconds: 3, frequency: 440, codec: 'wav' });
   if (force || !exists(files.music10s)) await generateAudio(files.music10s, { seconds: 10, frequency: 523.25, codec: 'mp3' });
   if (force || !exists(files.musicLong)) await generateAudio(files.musicLong, { seconds: 720, frequency: 392, codec: 'mp3' });

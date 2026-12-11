@@ -15,7 +15,7 @@ export function videoStatus(t: PlayerTelemetry | null): { label: string; tone: s
     case 'paused':
       return { label: 'ОСТАНОВЛЕНО', tone: 'dim' };
     case 'playing':
-      return { label: 'ИДЁТ ВОСПРОИЗВЕДЕНИЕ', tone: 'ok' };
+      return { label: 'ВОСПРОИЗВЕДЕНИЕ', tone: 'ok' };
     case 'pausing':
       return { label: 'ПАУЗА…', tone: 'accent' };
     case 'pauseActive':

@@ -1,52 +1,45 @@
 /**
- * Правая колонка: превью экрана зала, следующая пауза с обратным отсчётом,
+ * Правая колонка: кадр «что дальше», следующая пауза с обратным отсчётом,
  * состояние фоновой музыки.
  */
 
-import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
-import { CH } from '../../shared/ipc';
-import { findNextPause, getEffectivePauses, pauseLength } from '../../shared/pauseMath';
+import { type JSX, useMemo } from 'react';
+import { LOOK_AHEAD, findNextPause, getEffectivePauses, lookAheadPosition, pauseLength } from '../../shared/pauseMath';
 import { formatDuration, formatSeconds, formatTimecode } from '../../shared/timecode';
-import { bridge } from '../bridge';
+import { useLookAheadFrame } from '../frameHooks';
 import { useNow } from '../hooks';
 import { useStore } from '../store';
 import { IconMusic, IconTarget, IconTest } from './Icons';
 
+/**
+ * Кадр, который окажется на экране зала через LOOK_AHEAD секунд: на эту
+ * позицию пульт переходит в скрытом элементе и снимает один кадр.
+ */
 export function Preview(): JSX.Element {
   const enabled = useStore((s) => s.project.settings.previewEnabled);
-  const playerOpen = useStore((s) => s.player.open);
-  const run = useStore((s) => s.run);
-  const imgRef = useRef<HTMLImageElement>(null);
-  const [black, setBlack] = useState(false);
-  const blackRef = useRef(false);
+  const path = useStore((s) => s.project.video?.path ?? null);
+  const pauses = useStore((s) => s.project.pauses);
+  const telemetry = useStore((s) => s.telemetry);
+  const duration = telemetry?.duration ?? 0;
+  const position = telemetry?.position ?? 0;
+  const ready = Boolean(path) && duration > 0;
+  const target = ready ? lookAheadPosition(getEffectivePauses(pauses, duration), position, duration) : 0;
+  const { src, time: frameTime } = useLookAheadFrame(path, target, enabled && ready);
 
-  useEffect(() => {
-    const off = bridge.on(CH.evtPreview, (frame) => {
-      const img = imgRef.current;
-      if (!img) return;
-      img.src = `data:${frame.mime || 'image/jpeg'};base64,${frame.data}`;
-      if (frame.black !== blackRef.current) {
-        blackRef.current = frame.black;
-        setBlack(frame.black);
-      }
-    });
-    return off;
-  }, []);
-
-  useEffect(() => {
-    if (enabled && playerOpen) void run({ type: 'requestFrame' }, { quiet: true });
-  }, [enabled, playerOpen, run]);
+  let sub = 'превью отключено';
+  if (enabled) sub = ready ? `через ${LOOK_AHEAD} с · ${formatTimecode(target)}` : path ? 'загрузка видео…' : 'видео не выбрано';
 
   return (
-    <div className="preview card">
+    <div className="preview card" data-testid="preview" data-preview-time={ready ? target.toFixed(3) : ''}>
       <div className="card-head">
-        <span className="card-title">ЭКРАН ЗАЛА</span>
-        <span className="card-sub">{enabled ? (playerOpen ? 'прямое превью' : 'плеер закрыт') : 'превью отключено'}</span>
+        <span className="card-title">ЧТО ДАЛЬШЕ</span>
+        <span className="card-sub">{sub}</span>
       </div>
       <div className="preview-frame">
-        <img ref={imgRef} alt="" className={`preview-img${black ? ' is-black' : ''}`} draggable={false} />
-        {!playerOpen && <div className="preview-overlay">Окно плеера закрыто</div>}
-        {playerOpen && !enabled && <div className="preview-overlay">Превью отключено в настройках</div>}
+        {src && <img src={src} alt="" className="preview-img" draggable={false} data-testid="preview-img" data-frame-time={frameTime ?? ''} />}
+        {!enabled && <div className="preview-overlay">Превью отключено в настройках</div>}
+        {enabled && !ready && <div className="preview-overlay">{path ? 'Загрузка видео…' : 'Видео не выбрано'}</div>}
+        {enabled && ready && !src && <div className="preview-overlay">Подготовка кадра…</div>}
       </div>
     </div>
   );

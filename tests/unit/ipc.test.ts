@@ -89,6 +89,7 @@ function telemetry(patch: Partial<PlayerTelemetry> = {}): PlayerTelemetry {
     test: null,
     volume: 1,
     muted: false,
+    leveler: { enabled: true, mode: 'off', gainDb: 0 },
     droppedFrames: 0,
     sentAt: Date.now(),
     ...patch,
@@ -184,17 +185,10 @@ describe('IpcHub: сообщения от плеера', () => {
     expect(ctx.windows.sendToControl).toHaveBeenLastCalledWith(CH.evtTelemetry, paused);
   });
 
-  it('превью, события и результаты команд принимаются только от плеера', () => {
-    const preview = { seq: 1, mime: 'image/jpeg', data: 'AAAA', width: 480, height: 270, position: 1, black: false };
-    send(CH.playerPreview)(fromControl, preview);
-    send(CH.playerPreview)(fromPlayer, { ...preview, data: 42 as unknown as string });
-    expect(ctx.windows.sendToControl).not.toHaveBeenCalled();
-    send(CH.playerPreview)(fromPlayer, preview);
-    expect(ctx.windows.sendToControl).toHaveBeenCalledWith(CH.evtPreview, preview);
-
+  it('события и результаты команд принимаются только от плеера', () => {
     send(CH.playerEvent)(fromControl, { type: 'ready' });
     send(CH.playerEvent)(fromPlayer, { type: 42 });
-    expect(ctx.windows.sendToControl).toHaveBeenCalledTimes(1);
+    expect(ctx.windows.sendToControl).not.toHaveBeenCalled();
     send(CH.playerEvent)(fromPlayer, { type: 'ready' });
     expect(ctx.windows.sendToControl).toHaveBeenLastCalledWith(CH.evtPlayerEvent, { type: 'ready' });
 

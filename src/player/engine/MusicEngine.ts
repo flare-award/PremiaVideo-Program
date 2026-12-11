@@ -15,6 +15,7 @@
 
 import { mediaUrl } from '../../shared/mediaUrl';
 import type { MusicSnapshot, MusicState } from '../../shared/types';
+import { resumeAudioContext } from './audioContext';
 
 /** Максимальная длительность трека для декодирования в память, секунды. */
 export const MAX_BUFFER_DURATION = 600;
@@ -559,22 +560,19 @@ export class MusicEngine {
     this.disposed = true;
     this.cancel();
     this.cache.clear();
-    if (this.ctx) {
-      void this.ctx.close().catch(() => undefined);
-      this.ctx = null;
-    }
+    // AudioContext общий со звуком видео — его закрывает владелец (PlaybackEngine).
+    this.ctx = null;
   }
 
   // ─────────────── Внутреннее ───────────────
 
   private async ensureContext(): Promise<AudioContext | null> {
     if (this.disposed) return null;
-    if (!this.ctx) {
-      const AC: typeof AudioContext | undefined =
-        window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return null;
+    // Контекст общий со звуком видео (см. audioContext.ts).
+    const ctx = await resumeAudioContext();
+    if (!ctx) return null;
+    if (!this.input || !this.master || !this.analyser) {
       try {
-        const ctx = new AC({ latencyHint: 'interactive' });
         const input = ctx.createGain();
         const master = ctx.createGain();
         master.gain.value = 0;
@@ -583,24 +581,18 @@ export class MusicEngine {
         input.connect(master);
         master.connect(ctx.destination);
         input.connect(analyser);
-        this.ctx = ctx;
         this.input = input;
         this.master = master;
         this.analyser = analyser;
         this.timeData = new Float32Array(analyser.fftSize);
       } catch {
+        this.input = this.master = this.analyser = null;
         this.ctx = null;
         return null;
       }
     }
-    if (this.ctx.state !== 'running') {
-      try {
-        await Promise.race([this.ctx.resume(), sleep(700)]);
-      } catch {
-        // ignore
-      }
-    }
-    return this.ctx.state === 'running' ? this.ctx : null;
+    this.ctx = ctx;
+    return ctx;
   }
 
   private decode(path: string, key: string): Promise<AudioBuffer | null> {

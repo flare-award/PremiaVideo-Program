@@ -118,7 +118,7 @@ export function useHotkeys(): void {
       const el = document.activeElement;
       if (!(el instanceof HTMLElement) || el === document.body) return;
       const tag = el.tagName;
-      if (tag === 'BUTTON' || tag === 'SELECT' || (tag === 'INPUT' && (el as HTMLInputElement).type !== 'text')) el.blur();
+      if (tag === 'BUTTON' || (tag === 'INPUT' && (el as HTMLInputElement).type !== 'text')) el.blur();
     };
 
     window.addEventListener('keydown', onKeyDown, true);
