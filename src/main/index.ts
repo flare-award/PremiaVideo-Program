@@ -180,6 +180,9 @@ function bootstrap(): void {
         'main',
         `Запуск: v${app.getVersion()}, Electron ${process.versions.electron}, платформа ${process.platform}, packaged=${app.isPackaged}`,
       );
+      if (!loaded.project.settings.hardwareAcceleration) {
+        logger.write('warn', 'main', 'Аппаратное ускорение отключено настройкой проекта: видео декодируется и рисуется программно и нагружает процессор');
+      }
       nativeTheme.themeSource = 'dark';
       registerAppProtocol(path.join(__dirname, '..', 'renderer'), (filePath) => isAllowedMediaPath(project, filePath));
       configureSession(session.defaultSession, devUrl);
