@@ -9,6 +9,8 @@
     <div id="stage">
       <video id="video-a" playsinline preload="auto" disablepictureinpicture disableremoteplayback></video>
       <video id="video-b" playsinline preload="auto" disablepictureinpicture disableremoteplayback></video>
+      <!-- Точка режима демонстрации экрана: см. player.css. -->
+      <div id="capture-guard" aria-hidden="true"></div>
       <div id="blackout"></div>
     </div>
     <script type="module" src="./player.ts"></script>

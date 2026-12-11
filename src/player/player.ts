@@ -4,7 +4,7 @@
  */
 
 import { CH, type FlareBridge } from '../shared/ipc';
-import type { PlayerWindowState } from '../shared/types';
+import type { PlayerWindowState, Project } from '../shared/types';
 import { PlaybackEngine } from './engine/PlaybackEngine';
 import './player.css';
 
@@ -48,6 +48,44 @@ async function main(): Promise<void> {
   };
   applyWindowMode();
 
+  // Режим демонстрации экрана: точка поверх видео (см. player.css) не даёт
+  // Chromium вынести видео в отдельный аппаратный слой, который захват экрана
+  // читает с потерями. Переключается настройкой проекта без перезапуска.
+  let shareMode: boolean | null = null;
+  const applyScreenShareMode = (project: Project): void => {
+    const on = project.settings.screenShareMode !== false;
+    document.body.classList.toggle('share-safe', on);
+    if (shareMode !== on) {
+      shareMode = on;
+      bridge.log(
+        'info',
+        on
+          ? 'Режим демонстрации экрана включён: видео рисуется в основной слой окна'
+          : 'Режим демонстрации экрана выключен: видео может рисоваться в аппаратный слой поверх окна',
+      );
+    }
+  };
+  applyScreenShareMode(boot.project);
+
+  // Журнал: размеры видео и окна. По ним видно, масштабируется ли картинка
+  // (окно не совпадает с разрешением видео) — это важно для захвата экрана.
+  const logVideoSize = (video: HTMLVideoElement): void => {
+    bridge.log(
+      'info',
+      `Видео ${video.id}: ${video.videoWidth}×${video.videoHeight}, окно ${window.innerWidth}×${window.innerHeight}, масштаб ${window.devicePixelRatio}`,
+    );
+  };
+  for (const video of [videoA, videoB]) {
+    video.addEventListener('loadedmetadata', () => logVideoSize(video));
+  }
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      bridge.log('info', `Размер окна плеера: ${window.innerWidth}×${window.innerHeight}, масштаб ${window.devicePixelRatio}`);
+    }, 500);
+  });
+
   const engine = new PlaybackEngine({
     stage,
     blackout,
@@ -62,7 +100,10 @@ async function main(): Promise<void> {
   });
   window.__FLARE_PLAYER__ = engine.debug;
 
-  bridge.on(CH.evtProjectChanged, (project) => engine.setProject(project));
+  bridge.on(CH.evtProjectChanged, (project) => {
+    applyScreenShareMode(project);
+    engine.setProject(project);
+  });
   bridge.on(CH.evtPlayerState, (state) => {
     playerState = state;
     applyWindowMode();

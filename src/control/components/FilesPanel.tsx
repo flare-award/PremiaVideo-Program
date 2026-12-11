@@ -324,8 +324,19 @@ export function FilesPanel(): JSX.Element {
                 </div>
               )}
             </div>
+            <div className="setting-with-hint">
+              <label className="check">
+                <input type="checkbox" checked={settings.screenShareMode} onChange={(e) => setSetting('screenShareMode', e.target.checked)} data-testid="setting-screenShareMode" />
+                <span>Режим демонстрации экрана (Discord, Zoom, OBS)</span>
+              </label>
+              <div className="dim" data-testid="share-mode-status">
+                {settings.screenShareMode
+                  ? 'Видео рисуется в основной слой окна, а не в отдельный аппаратный слой поверх него: захват экрана передаёт картинку без размытия и «блоков». На экране плеера картинка не меняется.'
+                  : 'Видео может рисоваться в отдельный аппаратный слой поверх окна: на экране плеера всё чисто, но захват экрана иногда передаёт такую картинку размытой или «блоками».'}
+              </div>
+            </div>
             <label className="check">
-              <input type="checkbox" checked={settings.hardwareAcceleration} onChange={(e) => setSetting('hardwareAcceleration', e.target.checked)} />
+              <input type="checkbox" checked={settings.hardwareAcceleration} onChange={(e) => setSetting('hardwareAcceleration', e.target.checked)} data-testid="setting-hardwareAcceleration" />
               <span>Аппаратное ускорение видео (применится после перезапуска)</span>
             </label>
           </div>

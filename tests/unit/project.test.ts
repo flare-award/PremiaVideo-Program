@@ -43,6 +43,8 @@ describe('значения по умолчанию', () => {
     expect(s.controlDisplayId).toBeNull();
     // Во время паузы зрители видят кадр остановки, пока оператор не нажал «Продолжить».
     expect(s.holdFrameOnPause).toBe(true);
+    // Захват экрана получает видео без потерь: без аппаратного слоя поверх окна.
+    expect(s.screenShareMode).toBe(true);
   });
 
   it('новый проект пуст и имеет актуальную версию', () => {
@@ -206,6 +208,13 @@ describe('sanitizeProject', () => {
     expect(sanitizeProject({ settings: { holdFrameOnPause: true } }).project.settings.holdFrameOnPause).toBe(true);
     expect(sanitizeProject({ settings: { holdFrameOnPause: 'нет' } }).project.settings.holdFrameOnPause).toBe(true);
     expect(sanitizeProject({ settings: {} }).project.settings.holdFrameOnPause).toBe(true);
+  });
+
+  it('сохраняет режим демонстрации экрана только как переключатель', () => {
+    expect(sanitizeProject({ settings: { screenShareMode: false } }).project.settings.screenShareMode).toBe(false);
+    expect(sanitizeProject({ settings: { screenShareMode: true } }).project.settings.screenShareMode).toBe(true);
+    expect(sanitizeProject({ settings: { screenShareMode: 'нет' } }).project.settings.screenShareMode).toBe(true);
+    expect(sanitizeProject({ settings: {} }).project.settings.screenShareMode).toBe(true);
   });
 
   it('сохраняет отрицательные и дробные отметки как есть — их проверит плеер', () => {

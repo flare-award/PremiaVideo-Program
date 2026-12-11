@@ -45,6 +45,7 @@ export function createDefaultSettings(): ProjectSettings {
     defaultFadeIn: 1.5,
     defaultFadeOut: 1.5,
     hardwareAcceleration: true,
+    screenShareMode: true,
   };
 }
 
@@ -88,6 +89,7 @@ function sanitizeSettings(raw: unknown): ProjectSettings {
     defaultFadeIn: clampNum(num(raw.defaultFadeIn, d.defaultFadeIn), 0, MAX_FADE),
     defaultFadeOut: clampNum(num(raw.defaultFadeOut, d.defaultFadeOut), 0, MAX_FADE),
     hardwareAcceleration: bool(raw.hardwareAcceleration, d.hardwareAcceleration),
+    screenShareMode: bool(raw.screenShareMode, d.screenShareMode),
   };
 }
 
