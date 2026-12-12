@@ -1,0 +1,74 @@
+/*
+ * Окно плеера: только видео на чёрном фоне.
+ * Никаких элементов управления, текста и курсора.
+ */
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  cursor: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  overflow: hidden;
+}
+
+/* Оба элемента всегда в сцене: переключение слоёв не даёт чёрного кадра. */
+#stage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+  pointer-events: none;
+}
+
+/*
+ * Режим демонстрации экрана (Discord, Zoom, OBS).
+ *
+ * Chromium выносит видео в отдельный аппаратный слой поверх окна
+ * (DirectComposition overlay), только если поверх видео ничего не нарисовано.
+ * Захват экрана читает такой слой не так, как обычное содержимое окна, и
+ * картинка у зрителей получается размытой или «блоками», хотя на мониторе
+ * всё чисто. Точка в один пиксель с прозрачностью 2 % поверх видео заставляет
+ * рисовать видео в основной слой окна; на глаз она не видна.
+ */
+#capture-guard {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.02);
+  z-index: 3;
+  pointer-events: none;
+  display: none;
+}
+
+body.share-safe #capture-guard {
+  display: block;
+}
+
+#blackout {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  z-index: 10;
+  display: none;
+}
+
+/* В оконном режиме (не полноэкранном) окно можно перетащить за любую область. */
+body.windowed #stage {
+  -webkit-app-region: drag;
+}
