@@ -14,6 +14,8 @@ const BACKUP_FILE = 'project.bak.json';
 const SESSION_FILE = 'session.json';
 const TMP_SUFFIX = '.tmp';
 
+const finiteOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : null);
+
 export interface PersistedSession extends SessionState {
   /** Приложение завершилось штатно. */
   cleanExit: boolean;
@@ -146,6 +148,10 @@ export class ProjectStore {
       position: typeof v.position === 'number' && Number.isFinite(v.position) ? Math.max(0, v.position) : 0,
       status: validStatus ? status : 'idle',
       activePauseId: typeof v.activePauseId === 'string' ? v.activePauseId : null,
+      // Удержание кадра должно пережить перезапуск: зрители продолжают видеть
+      // кадр остановки, а точка продолжения остаётся выбранной.
+      resumeTarget: finiteOrNull(v.resumeTarget),
+      holdFrameTime: finiteOrNull(v.holdFrameTime),
       updatedAt: typeof v.updatedAt === 'number' ? v.updatedAt : 0,
       cleanExit: v.cleanExit !== false,
     };

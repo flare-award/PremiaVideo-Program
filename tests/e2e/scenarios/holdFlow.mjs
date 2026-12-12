@@ -39,8 +39,12 @@ export async function run(ctx) {
     await s.clearObs('control');
 
     // 1. Пауза срабатывает, зрители видят кадр её начала.
-    await s.commandOk({ type: 'seek', time: 6, play: true });
-    await s.waitEvent('pauseTriggered', { timeout: 15000 });
+    // Видео загружено и стоит на паузе: перемотка сразу удерживается, а запуск
+    // переводит показ на выбранную точку.
+    await s.commandOk({ type: 'seek', time: 6 });
+    const start = await s.commandThenEvent({ type: 'play' }, 'holdResumed', { timeout: 8000 });
+    c.near(start.to, 6, 0.02, 'запуск с выбранной точки (6 с)');
+    await s.waitNewEvent('pauseTriggered', { timeout: 15000 });
     await sleep(400);
     let d = await s.debug();
     c.eq(d.state.status, 'pauseActive', 'статус «пауза активна»');
@@ -143,6 +147,123 @@ export async function run(ctx) {
     c.eq(d.state.status, 'paused', 'без удержания перемотка снимает паузу');
     c.eq(d.snap.activePauseId, null, 'активной паузы нет');
     c.eq((await s.screenFrame()).frame, frameOf(30), 'на экране зала кадр №900 (30,000 с)');
+
+    // 7. Ручная пауза: перемотка видна только в пульте, пока не нажато
+    //    «Воспроизведение».
+    await s.click('setting-holdFrameOnPause');
+    await waitFor(async () => (await s.debug()).state.holdMode === true, { timeout: 5000, message: 'настройка включена' });
+    c.ok(true, 'настройка включается обратно');
+    await s.commandOk({ type: 'seek', time: 70 });
+    await sleep(300);
+    d = await s.debug();
+    c.eq(d.state.status, 'paused', 'ручная пауза сохраняется после перемотки');
+    c.near(d.snap.position, 70, 0.02, 'текущая позиция — выбранная точка (70 с)');
+    c.near(d.snap.resumeTarget, 70, 0.02, 'точка продолжения 70 с');
+    c.near(d.snap.holdFrameTime, 30, 0.05, 'удерживается кадр, на котором видео было остановлено');
+    c.eq((await s.screenFrame()).frame, frameOf(30), 'на экране зала по-прежнему кадр №900');
+    c.ok(await s.exists('[data-testid="hall-marker"]'), 'на шкале появилась метка «ЗАЛ»');
+    c.ok(await s.exists('[data-testid="pause-preview"]'), 'в пульте появилась карточка паузы');
+    const startRes = await s.commandThenEvent({ type: 'play' }, 'holdResumed', { timeout: 8000 });
+    c.near(startRes.to, 70, 0.02, 'запуск с выбранной точки (70 с)');
+    await waitFor(async () => (await s.debug()).snap.position > 71, { timeout: 8000, message: 'воспроизведение после 71 с' });
+    await s.commandOk({ type: 'pause' });
+    await sleep(400);
+    d = await s.debug();
+    c.eq(d.state.status, 'paused', 'ручная пауза по команде');
+    c.eq(d.snap.resumeTarget, null, 'точка продолжения не выбрана');
+    c.ok(!(await s.exists('[data-testid="hall-marker"]')), 'метки «ЗАЛ» нет, пока точка не сдвинута');
+    c.ok(!(await s.exists('[data-testid="pause-preview"]')), 'карточка паузы не показывается, пока точка не сдвинута');
+    const pausedAt = d.snap.position;
+    const hallFrame = (await s.screenFrame()).frame;
+
+    await s.commandOk({ type: 'seek', time: 80 });
+    await sleep(300);
+    d = await s.debug();
+    c.eq(d.state.status, 'paused', 'ручная пауза сохраняется после перемотки');
+    c.near(d.snap.position, 80, 0.02, 'текущая позиция — выбранная точка (80 с)');
+    c.near(d.snap.resumeTarget, 80, 0.02, 'точка продолжения 80 с');
+    c.near(d.snap.holdFrameTime, hallFrame / FPS, 0.05, 'удерживаемый кадр не изменился');
+    c.near((await channel('2')).currentTime, pausedAt, 0.05, 'видимый элемент остался на кадре остановки');
+    c.eq((await s.screenFrame()).frame, hallFrame, 'на экране зала тот же кадр');
+    c.ok(await s.exists('[data-testid="hall-marker"]'), 'на шкале появилась метка «ЗАЛ»');
+    const note2 = (await s.textById('pause-preview-note')) ?? '';
+    c.ok(note2.includes('запуска'), 'превью подписано кадром на экране зала', note2);
+    const sub2 = (await s.text('.continue-sub')) ?? '';
+    c.ok(sub2.includes('00:01:20') && sub2.includes('Воспроизведение'), 'кнопка «Продолжить» подсказывает точку перехода', sub2);
+    c.eq(await s.textById('play-from'), 'с 00:01:20', 'кнопка «Воспроизведение» показывает точку перехода');
+    await waitFor(async () => previewShows(80), { timeout: 15000, message: 'превью выбранной точки' });
+    c.ok(true, 'превью в пульте показывает кадр выбранной точки (80 с)');
+
+    // Кнопки ±5 с и покадровый шаг сдвигают только точку продолжения.
+    await s.commandOk({ type: 'skip', delta: -5 });
+    await s.commandOk({ type: 'stepFrame', delta: -1 });
+    await sleep(300);
+    d = await s.debug();
+    c.near(d.snap.resumeTarget, 75 - 1 / FPS, 0.02, 'шаг −5 с и −1 кадр сдвинули точку продолжения');
+    c.eq((await s.screenFrame()).frame, hallFrame, 'на экране зала всё тот же кадр');
+
+    // Перемотка мышью по шкале времени — как это делает оператор.
+    await s.control.$eval('[data-testid="timeline"]', (el) => el.scrollIntoView({ block: 'center' }));
+    const tl = await (await s.control.$('[data-testid="timeline"]')).boundingBox();
+    await s.control.mouse.click(tl.x + tl.width * 0.5, tl.y + tl.height / 2);
+    await waitFor(
+      async () => {
+        const t = (await s.debug()).snap.resumeTarget;
+        return t !== null && Math.abs(t - 45) < 2;
+      },
+      { timeout: 5000, message: 'точка продолжения около 45 с' },
+    );
+    d = await s.debug();
+    const target3 = d.snap.resumeTarget;
+    c.ok(Math.abs(target3 - 45) < 2, 'щелчок по шкале перемотал точку продолжения', target3.toFixed(2));
+    c.eq((await s.screenFrame()).frame, hallFrame, 'щелчок по шкале не виден зрителям');
+
+    // Горячие клавиши: стрелка сдвигает только точку продолжения, Space запускает с неё.
+    await s.control.keyboard.press('ArrowRight');
+    await waitFor(
+      async () => {
+        const t = (await s.debug()).snap.resumeTarget;
+        return t !== null && Math.abs(t - (target3 + 5)) < 0.02;
+      },
+      { timeout: 5000, message: 'стрелка сдвинула точку продолжения на +5 с' },
+    );
+    c.ok(true, 'стрелка → сдвинула точку продолжения на +5 с');
+    c.eq((await s.screenFrame()).frame, hallFrame, 'стрелка не видна зрителям');
+    const since = await s.mark();
+    await s.control.keyboard.press('Space');
+    const res4 = await s.waitEvent('holdResumed', { timeout: 8000, since });
+    c.near(res4.to, target3 + 5, 0.02, 'Space запускает с выбранной точки');
+    await sleep(300);
+    d = await s.debug();
+    c.eq(d.state.status, 'playing', 'видео воспроизводится');
+    c.ok(d.snap.position >= target3 + 5 && d.snap.position < target3 + 7, 'воспроизведение идёт от выбранной точки', d.snap.position.toFixed(2));
+    c.eq(d.snap.resumeTarget, null, 'точка продолжения сброшена');
+    c.ok(!(await s.exists('[data-testid="hall-marker"]')), 'метка «ЗАЛ» убрана');
+    c.ok(!(await s.exists('[data-testid="pause-preview"]')), 'карточка паузы скрыта');
+
+    // 8. Настройка выключается во время удержания: выбранная точка сразу
+    //    показывается зрителям.
+    await s.commandOk({ type: 'pause' });
+    await s.click('setting-holdFrameOnPause');
+    await waitFor(async () => (await s.debug()).state.holdMode === false, { timeout: 5000, message: 'настройка выключена' });
+    await s.commandOk({ type: 'seek', time: 40 });
+    await sleep(400);
+    d = await s.debug();
+    c.eq(d.state.status, 'paused', 'видео осталось на паузе');
+    c.eq(d.snap.resumeTarget, null, 'точки продолжения нет');
+    c.eq((await s.screenFrame()).frame, frameOf(40), 'без удержания перемотка видна зрителям');
+
+    await s.click('setting-holdFrameOnPause');
+    await waitFor(async () => (await s.debug()).state.holdMode === true, { timeout: 5000, message: 'настройка включена' });
+    await s.commandOk({ type: 'seek', time: 50 });
+    await sleep(300);
+    c.eq((await s.screenFrame()).frame, frameOf(40), 'удержание снова скрывает перемотку');
+    await s.click('setting-holdFrameOnPause');
+    await waitFor(async () => (await s.debug()).snap.resumeTarget === null, { timeout: 5000, message: 'удержание снято' });
+    await sleep(300);
+    d = await s.debug();
+    c.eq(d.state.status, 'paused', 'видео осталось на паузе');
+    c.eq((await s.screenFrame()).frame, frameOf(50), 'после выключения настройки выбранная точка показана зрителям');
 
     const obsP = await s.obs('player');
     for (const p of pauses) await checkSkipped(c, s, obsP, p);

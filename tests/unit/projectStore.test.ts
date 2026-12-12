@@ -145,9 +145,23 @@ describe('ProjectStore: состояние сеанса', () => {
       position: 42.5,
       status: 'pauseActive',
       activePauseId: 'pau-1',
+      resumeTarget: null,
+      holdFrameTime: null,
       updatedAt: 123,
       cleanExit: false,
     });
+  });
+
+  it('сохраняет точку продолжения и удерживаемый на экране кадр', () => {
+    const store = new ProjectStore(dir);
+    store.saveSession({ position: 80, status: 'paused', activePauseId: null, resumeTarget: 80, holdFrameTime: 71.5, updatedAt: 5 }, false);
+    expect(new ProjectStore(dir).loadSession()).toMatchObject({ position: 80, status: 'paused', resumeTarget: 80, holdFrameTime: 71.5 });
+    fs.writeFileSync(
+      path.join(dir, 'session.json'),
+      JSON.stringify({ position: 1, status: 'paused', activePauseId: null, resumeTarget: 'нет', holdFrameTime: -3, updatedAt: 1 }),
+      'utf8',
+    );
+    expect(new ProjectStore(dir).loadSession()).toMatchObject({ resumeTarget: null, holdFrameTime: 0 });
   });
 
   it('отмечает нештатное завершение', () => {
@@ -168,6 +182,8 @@ describe('ProjectStore: состояние сеанса', () => {
       position: 0,
       status: 'idle',
       activePauseId: null,
+      resumeTarget: null,
+      holdFrameTime: null,
       updatedAt: 0,
       cleanExit: true,
     });

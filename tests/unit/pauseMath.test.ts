@@ -7,6 +7,8 @@ import {
   findPauseAt,
   findPrevPause,
   getEffectivePauses,
+  holdsHallFrame,
+  isListPause,
   pauseLength,
   pauseVisualState,
   preRollPosition,
@@ -241,5 +243,31 @@ describe('pauseLength и suggestNewPause', () => {
   it('не создаёт паузу внутри существующей и слишком короткую', () => {
     expect(suggestNewPause(three, 12, 90)).toBeNull();
     expect(suggestNewPause([], 89.95, 90)).toBeNull();
+  });
+});
+
+describe('удержание кадра на паузе', () => {
+  it('пауза из списка распознаётся по статусу', () => {
+    expect(isListPause('pausing')).toBe(true);
+    expect(isListPause('pauseActive')).toBe(true);
+    expect(isListPause('resuming')).toBe(true);
+    expect(isListPause('paused')).toBe(false);
+    expect(isListPause('playing')).toBe(false);
+    expect(isListPause('ended')).toBe(false);
+  });
+
+  it('кадр удерживается на паузе из списка и на ручной паузе со сдвинутой точкой', () => {
+    expect(holdsHallFrame(true, 'pauseActive', null)).toBe(true);
+    expect(holdsHallFrame(true, 'pausing', 4)).toBe(true);
+    expect(holdsHallFrame(true, 'resuming', 4)).toBe(true);
+    expect(holdsHallFrame(true, 'paused', 80)).toBe(true);
+    expect(holdsHallFrame(true, 'paused', null)).toBe(false);
+    expect(holdsHallFrame(true, 'playing', null)).toBe(false);
+    expect(holdsHallFrame(true, 'ended', null)).toBe(false);
+  });
+
+  it('без настройки кадр не удерживается', () => {
+    expect(holdsHallFrame(false, 'pauseActive', 4)).toBe(false);
+    expect(holdsHallFrame(false, 'paused', 80)).toBe(false);
   });
 });

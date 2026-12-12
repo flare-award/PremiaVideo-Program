@@ -25,9 +25,10 @@ export function statusFromTelemetry(t: Pick<PlayerTelemetry, 'status'>): Session
 }
 
 const resumeTargetOf = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : null);
+const holdFrameTimeOf = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : null);
 
 export class SessionTracker {
-  private state: SessionState = { position: 0, status: 'idle', activePauseId: null, resumeTarget: null, updatedAt: Date.now() };
+  private state: SessionState = { position: 0, status: 'idle', activePauseId: null, resumeTarget: null, holdFrameTime: null, updatedAt: Date.now() };
 
   get(): SessionState {
     return { ...this.state };
@@ -40,6 +41,7 @@ export class SessionTracker {
       status: saved.status,
       activePauseId: saved.activePauseId,
       resumeTarget: resumeTargetOf(saved.resumeTarget),
+      holdFrameTime: holdFrameTimeOf(saved.holdFrameTime),
       updatedAt: Date.now(),
     };
   }
@@ -56,6 +58,7 @@ export class SessionTracker {
     this.state.status = status;
     this.state.activePauseId = t.activePauseId;
     this.state.resumeTarget = resumeTargetOf(t.resumeTarget);
+    this.state.holdFrameTime = holdFrameTimeOf(t.holdFrameTime);
     this.state.updatedAt = Date.now();
     return changed;
   }

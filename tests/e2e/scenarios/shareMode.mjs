@@ -11,7 +11,8 @@ const frameOf = (t) => Math.floor(t * FPS + 1e-6);
 
 export async function run(ctx) {
   const c = new Checks('share-mode', 'Режим демонстрации экрана: видео в основном слое окна');
-  const project = ctx.makeProject({ video: ctx.media.video });
+  // Удержание кадра выключено: сценарий проверяет видимые переходы на экране.
+  const project = ctx.makeProject({ video: ctx.media.video, settings: { holdFrameOnPause: false } });
   const s = await openSession(ctx, { project });
   /** Точка поверх видео и её положение относительно кадра. */
   const guard = () =>

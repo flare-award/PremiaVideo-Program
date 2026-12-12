@@ -126,6 +126,8 @@ export interface SessionState {
   activePauseId: string | null;
   /** Точка продолжения, выбранная оператором во время паузы (null — конец паузы). */
   resumeTarget?: number | null;
+  /** Кадр, удерживаемый на экране зала при ручной паузе с выбранной точкой. */
+  holdFrameTime?: number | null;
   updatedAt: number;
 }
 
@@ -295,6 +297,8 @@ export type PlayerEvent =
   | { type: 'loaded'; duration: number }
   | { type: 'pauseTriggered'; pauseId: string; frameTime: number | null; exactFrame: boolean; musicError: string | null }
   | { type: 'pauseResumed'; pauseId: string; from: number; to: number; frameTime: number | null }
+  /** Запуск после ручной паузы с удержанием кадра: переход на выбранную точку. */
+  | { type: 'holdResumed'; from: number; to: number; frameTime: number | null }
   | { type: 'resumeCancelled'; pauseId: string }
   | { type: 'videoEnded' }
   | { type: 'videoError'; message: string }

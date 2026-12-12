@@ -4,7 +4,7 @@
  */
 
 import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
-import { LOOK_AHEAD, findNextPause, getEffectivePauses, lookAheadPosition, pauseLength } from '../../shared/pauseMath';
+import { LOOK_AHEAD, findNextPause, getEffectivePauses, holdsHallFrame, isListPause, lookAheadPosition, pauseLength } from '../../shared/pauseMath';
 import { formatDuration, formatSeconds, formatTimecode } from '../../shared/timecode';
 import { useFrameAt, useLookAheadFrame } from '../frameHooks';
 import { useNow } from '../hooks';
@@ -57,7 +57,9 @@ export function PausePreview(): JSX.Element | null {
   const hold = useStore((s) => s.project.settings.holdFrameOnPause);
   const run = useStore((s) => s.run);
   const status = telemetry?.status ?? 'idle';
-  const inPause = status === 'pausing' || status === 'pauseActive' || status === 'resuming';
+  const listPause = isListPause(status);
+  // Ручная пауза с удержанием: карточка появляется, как только сдвинута точка.
+  const inPause = listPause || (status === 'paused' && holdsHallFrame(hold, status, telemetry?.resumeTarget ?? null));
   const duration = telemetry?.duration ?? 0;
   const position = telemetry?.position ?? 0;
   const ready = Boolean(path) && duration > 0;
@@ -143,7 +145,7 @@ export function PausePreview(): JSX.Element | null {
         </button>
       </div>
       <div className="preview-note" data-testid="pause-preview-note">
-        {moved ? `На экране зала остаётся кадр ${formatTimecode(hall)} — переход после «ПРОДОЛЖИТЬ»` : 'На экране зала этот кадр'}
+        {moved ? `На экране зала остаётся кадр ${formatTimecode(hall)} — переход после ${listPause ? '«ПРОДОЛЖИТЬ»' : 'запуска'}` : 'На экране зала этот кадр'}
       </div>
     </div>
   );

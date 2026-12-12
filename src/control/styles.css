@@ -371,6 +371,18 @@ kbd {
   gap: 6px;
 }
 
+.btn-tag {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.btn-big.is-hold {
+  border-color: rgba(255, 193, 7, 0.45);
+}
+
 .btn-big {
   height: 48px;
   font-size: 14.5px;

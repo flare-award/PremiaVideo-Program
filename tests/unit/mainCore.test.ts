@@ -264,4 +264,21 @@ describe('состояние сеанса', () => {
     tracker.restore({ position: 4, status: 'pauseActive', activePauseId: 'pau-1', updatedAt: 1 });
     expect(tracker.get().resumeTarget).toBeNull();
   });
+
+  it('сохраняет кадр, удерживаемый на экране при ручной паузе', () => {
+    const tracker = new SessionTracker();
+    const telemetry = (over: Partial<PlayerTelemetry>): PlayerTelemetry => ({ status: 'paused', position: 0, seeking: false, activePauseId: null, ...over }) as PlayerTelemetry;
+    tracker.update(telemetry({ status: 'paused', position: 71.5 }));
+    expect(tracker.get().holdFrameTime).toBeNull();
+    tracker.update(telemetry({ status: 'paused', position: 80, resumeTarget: 80, holdFrameTime: 71.5 }));
+    expect(tracker.get()).toMatchObject({ position: 80, status: 'paused', resumeTarget: 80, holdFrameTime: 71.5 });
+    tracker.update(telemetry({ status: 'playing', position: 80.4, resumeTarget: null, holdFrameTime: null }));
+    expect(tracker.get().holdFrameTime).toBeNull();
+
+    // После перезапуска удержание восстанавливается вместе с точкой продолжения.
+    tracker.restore({ position: 80, status: 'paused', activePauseId: null, resumeTarget: 80, holdFrameTime: 71.5, updatedAt: 1 });
+    expect(tracker.get().holdFrameTime).toBe(71.5);
+    tracker.restore({ position: 80, status: 'paused', activePauseId: null, resumeTarget: 80, holdFrameTime: Number.NaN, updatedAt: 1 });
+    expect(tracker.get().holdFrameTime).toBeNull();
+  });
 });

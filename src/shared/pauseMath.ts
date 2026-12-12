@@ -6,7 +6,7 @@
  * и они же покрыты модульными тестами.
  */
 
-import type { PauseItem } from './types';
+import type { EngineStatus, PauseItem } from './types';
 
 /** Минимальная длина паузы, секунды. */
 export const MIN_PAUSE_GAP = 0.1;
@@ -297,4 +297,19 @@ export function suggestNewPause(
   if (duration !== null && Number.isFinite(duration) && duration > 0) end = Math.min(end, duration);
   if (end - start < MIN_PAUSE_GAP) return null;
   return { start, end };
+}
+
+// ───────────────────────── Удержание кадра на паузе ─────────────────────────
+
+/** Пауза из списка: расписание остановило видео, играет музыка, активна «Продолжить». */
+export function isListPause(status: EngineStatus): boolean {
+  return status === 'pausing' || status === 'pauseActive' || status === 'resuming';
+}
+
+/**
+ * Удерживается ли кадр на экране зрителей, пока оператор выбирает точку
+ * продолжения: пауза из списка либо ручная пауза, на которой точка уже сдвинута.
+ */
+export function holdsHallFrame(hold: boolean, status: EngineStatus, resumeTarget: number | null): boolean {
+  return hold && (isListPause(status) || (status === 'paused' && resumeTarget !== null));
 }

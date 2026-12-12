@@ -18,6 +18,9 @@ export function MainControls(): JSX.Element {
   const pauseActive = status === 'pauseActive' || status === 'pausing';
   const resuming = status === 'resuming';
   const canPlay = playerOpen && (status === 'paused' || status === 'ended');
+  // Ручная пауза с удержанием: зрители видят кадр остановки, видео перейдёт на
+  // выбранную точку после «Воспроизведение».
+  const manualHold = status === 'paused' && hold && resumeTarget !== null;
   const canPause = playerOpen && status === 'playing';
   const musicActive = Boolean(music && (music.state === 'playing' || music.state === 'fadingIn' || music.state === 'fadingOut' || music.state === 'loading'));
 
@@ -38,15 +41,25 @@ export function MainControls(): JSX.Element {
               : 'Музыка плавно затихнет, видео перейдёт к концу паузы'
             : resuming
               ? 'Музыка затихает, выполняется переход'
-              : 'Кнопка активна только во время паузы'}
+              : manualHold
+                ? `Видео перейдёт на ${formatTimecode(resumeTarget)} после «Воспроизведение»`
+                : 'Кнопка активна только во время паузы'}
         </span>
         <kbd className="continue-kbd">Пробел</kbd>
       </button>
 
       <div className="controls-col">
-        <button type="button" className="btn btn-big" disabled={!canPlay} onClick={() => void run({ type: 'play' })} data-testid="play">
+        <button
+          type="button"
+          className={`btn btn-big${manualHold ? ' is-hold' : ''}`}
+          disabled={!canPlay}
+          onClick={() => void run({ type: 'play' })}
+          data-testid="play"
+          title={manualHold ? `Видео перейдёт на ${formatTimecode(resumeTarget)}` : undefined}
+        >
           <IconPlay size={22} />
           <span>ВОСПРОИЗВЕДЕНИЕ</span>
+          {manualHold && <span className="btn-tag" data-testid="play-from">с {formatTimecode(resumeTarget)}</span>}
         </button>
         <button type="button" className="btn btn-big" disabled={!canPause} onClick={() => void run({ type: 'pause' })} data-testid="pause">
           <IconPause size={22} />

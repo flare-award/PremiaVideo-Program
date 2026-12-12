@@ -4,7 +4,7 @@
  */
 
 import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
-import { getEffectivePauses, pauseVisualState, validatePauses } from '../../shared/pauseMath';
+import { getEffectivePauses, holdsHallFrame, pauseVisualState, validatePauses } from '../../shared/pauseMath';
 import { clamp, formatTimecode } from '../../shared/timecode';
 import { useFrameStrip } from '../frameHooks';
 import { useStore } from '../store';
@@ -95,9 +95,9 @@ export function Timeline(): JSX.Element {
   // Во время паузы в режиме удержания зрители видят кадр остановки, а не ту
   // точку, куда оператор перемотал показ.
   const status = telemetry?.status ?? 'idle';
-  const inPause = status === 'pausing' || status === 'pauseActive' || status === 'resuming';
+  const holding = holdsHallFrame(hold, status, telemetry?.resumeTarget ?? null);
   const hallFrame = telemetry?.holdFrameTime ?? null;
-  const hallAt = hold && inPause && hallFrame !== null && Math.abs(hallFrame - shown) > 0.05 ? hallFrame : null;
+  const hallAt = holding && hallFrame !== null && Math.abs(hallFrame - shown) > 0.05 ? hallFrame : null;
 
   return (
     <div className="timeline card">

@@ -35,7 +35,13 @@ export async function firstPause(ctx) {
   // Превью отключено: на стенде без GPU кодирование превью занимает программный
   // рендерер и сбивает вывод кадров, а сценарий проверяет точность расписания пауз.
   // Работа пауз при включённом превью проверяется в next-pause, seeking и long-video.
-  const project = ctx.makeProject({ video: ctx.media.video, tracks: [track], pauses: [p1], settings: { openPlayerOnStart: false, previewEnabled: false } });
+  // Удержание кадра выключено: сценарий измеряет видимый подход к паузе.
+  const project = ctx.makeProject({
+    video: ctx.media.video,
+    tracks: [track],
+    pauses: [p1],
+    settings: { openPlayerOnStart: false, previewEnabled: false, holdFrameOnPause: false },
+  });
   const s = await openSession(ctx, { project });
   try {
     await s.openPlayer({ viaUi: true });
@@ -187,7 +193,8 @@ export async function nextPause(ctx) {
     { id: 'pau-1', name: 'Первая пауза', start: 10, end: 20, musicId: 'trk-short' },
     { id: 'pau-2', name: 'Вторая пауза', start: 30, end: 35, musicId: 'trk-10', volume: 0.6, fadeIn: 1, fadeOut: 1 },
   ];
-  const project = ctx.makeProject({ video: ctx.media.video, tracks, pauses });
+  // Удержание кадра выключено: сценарий проверяет видимый переход к паузе.
+  const project = ctx.makeProject({ video: ctx.media.video, tracks, pauses, settings: { holdFrameOnPause: false } });
   const s = await openSession(ctx, { project });
   try {
     await s.openPlayer();
@@ -409,7 +416,7 @@ export async function testMode(ctx) {
 
 export async function videoEnd(ctx) {
   const c = new Checks('video-end', 'Окончание видео: последний кадр или чёрный экран');
-  const project = ctx.makeProject({ video: ctx.media.video, settings: { endBehavior: 'hold' } });
+  const project = ctx.makeProject({ video: ctx.media.video, settings: { endBehavior: 'hold', holdFrameOnPause: false } });
   const s = await openSession(ctx, { project });
   try {
     await s.openPlayer();

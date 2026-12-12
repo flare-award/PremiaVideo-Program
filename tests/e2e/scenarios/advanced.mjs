@@ -39,7 +39,8 @@ export async function longVideo(ctx) {
     { id: 'pau-mid', name: 'Середина', start: 1800, end: 1805, musicId: 'trk-long', volume: 0.7, fadeIn: 1, fadeOut: 1 },
     { id: 'pau-end', name: 'Перед концом', start: 3590, end: 3594 },
   ];
-  const project = ctx.makeProject({ video: ctx.media.video1h, tracks: [track], pauses });
+  // Удержание кадра выключено: сценарий проверяет видимый переход на остановленном видео.
+  const project = ctx.makeProject({ video: ctx.media.video1h, tracks: [track], pauses, settings: { holdFrameOnPause: false } });
   const s = await openSession(ctx, { project });
   try {
     await s.openPlayer();
@@ -108,7 +109,8 @@ export async function standby(ctx) {
     { id: 'pau-1', name: 'П-1', start: 43, end: 47 },
     { id: 'pau-2', name: 'П-2', start: 73, end: 76 },
   ];
-  const project = ctx.makeProject({ video: ctx.media.videoLongGop, pauses });
+  // Удержание кадра выключено: сценарий следит за чередованием видеоэлементов.
+  const project = ctx.makeProject({ video: ctx.media.videoLongGop, pauses, settings: { holdFrameOnPause: false } });
   const s = await openSession(ctx, { project });
   try {
     await s.openPlayer();
@@ -195,7 +197,8 @@ export async function audioRouting(ctx) {
     { id: 'pau-3', name: 'Нет файла', start: 50, end: 55, musicId: 'trk-missing', fadeIn: 0.5, fadeOut: 0.5 },
     { id: 'pau-4', name: 'Длинный трек', start: 70, end: 75, musicId: 'trk-long', volume: 0.9, fadeIn: 0.5, fadeOut: 0.5 },
   ];
-  const project = ctx.makeProject({ video: ctx.media.video, tracks, pauses });
+  // Удержание кадра выключено: сценарий проверяет звук, а не удержание.
+  const project = ctx.makeProject({ video: ctx.media.video, tracks, pauses, settings: { holdFrameOnPause: false } });
   const s = await openSession(ctx, { project });
   try {
     await s.openPlayer();
@@ -517,7 +520,28 @@ export async function recovery(ctx) {
     await s.close();
   }
 
-  // 3. Повреждённый файл проекта: восстановление из резервной копии.
+  // 3. Сеанс с ручной паузой и удержанием кадра: на экране зала остаётся кадр
+  //    остановки, точка продолжения восстановлена.
+  writeSession({ position: 80, status: 'paused', activePauseId: null, resumeTarget: 80, holdFrameTime: 71.5, cleanExit: true });
+  s = await openSession(ctx, { dir, seed: false });
+  try {
+    await s.openPlayer();
+    const d = await s.debug();
+    c.eq(d.state.status, 'paused', 'плеер восстановил ручную паузу');
+    c.near(d.snap.resumeTarget, 80, 0.02, 'точка продолжения восстановлена из сеанса');
+    c.near(d.snap.holdFrameTime, 71.5, 0.05, 'удерживаемый кадр восстановлен из сеанса');
+    c.near(d.snap.position, 80, 0.02, 'текущая позиция — выбранная точка');
+    c.eq((await s.screenFrame()).frame, frameOf(71.5), 'на экране зала кадр остановки, а не выбранная точка');
+    c.ok(await s.exists('[data-testid="hall-marker"]'), 'на шкале показана метка «ЗАЛ»');
+    const res = await s.commandThenEvent({ type: 'play' }, 'holdResumed', { timeout: 8000 });
+    c.near(res.to, 80, 0.02, 'запуск с восстановленной точки');
+    await sleep(300);
+    c.ok((await s.position()) >= 80, 'воспроизведение идёт от выбранной точки');
+  } finally {
+    await s.close();
+  }
+
+  // 4. Повреждённый файл проекта: восстановление из резервной копии.
   fs.writeFileSync(path.join(dir, 'project.json'), '{ "version": 1, "name": "повреждён', 'utf8');
   fs.writeFileSync(path.join(dir, 'project.bak.json'), JSON.stringify({ ...project, name: 'Из резервной копии' }, null, 2), 'utf8');
   writeSession({ position: 0, status: 'paused', activePauseId: null, cleanExit: true });
@@ -534,7 +558,7 @@ export async function recovery(ctx) {
     await s.close();
   }
 
-  // 4. Сеанс во время воспроизведения: показ продолжается автоматически.
+  // 5. Сеанс во время воспроизведения: показ продолжается автоматически.
   writeSession({ position: 22.5, status: 'playing', activePauseId: null, cleanExit: true });
   s = await openSession(ctx, { dir, seed: false });
   try {

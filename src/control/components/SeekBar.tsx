@@ -4,6 +4,7 @@
  */
 
 import type { JSX } from 'react';
+import { holdsHallFrame, isListPause } from '../../shared/pauseMath';
 import { formatTimecode } from '../../shared/timecode';
 import { useStore } from '../store';
 import { IconFrame, IconRestart, IconSkipEnd, IconSkipStart } from './Icons';
@@ -20,9 +21,13 @@ export function SeekBar(): JSX.Element {
   const ready = playerOpen && status !== 'idle' && status !== 'loading' && status !== 'error';
   const seeking = telemetry?.seeking ?? false;
   const hold = useStore((s) => s.project.settings.holdFrameOnPause);
+  const resumeTarget = useStore((s) => s.telemetry?.resumeTarget ?? null);
   // В режиме удержания кадра перемотка во время паузы видна только в пульте:
-  // видео перейдёт к началу лишь после «Продолжить».
-  const holdPause = hold && (status === 'pausing' || status === 'pauseActive' || status === 'resuming');
+  // видео перейдёт к выбранной точке лишь после «Продолжить» (пауза из списка)
+  // или «Воспроизведение» (ручная пауза).
+  const holdPause = hold && isListPause(status);
+  const manualHold = status === 'paused' && holdsHallFrame(hold, status, resumeTarget);
+  const after = holdPause ? '«Продолжить»' : '«Воспроизведение»';
 
   const skip = (delta: number): void => {
     void run({ type: 'skip', delta });
@@ -79,8 +84,8 @@ export function SeekBar(): JSX.Element {
           onClick={() =>
             askConfirm({
               title: 'Начать воспроизведение заново?',
-              message: holdPause ? 'Точка продолжения вернётся к началу, видео запустится после «Продолжить».' : 'Видео вернётся к началу и сразу запустится.',
-              detail: holdPause ? 'Сейчас на экране зала остаётся кадр остановки. Паузы и настройки не изменятся.' : 'Паузы и настройки не изменятся.',
+              message: holdPause || manualHold ? `Точка продолжения вернётся к началу, видео запустится после ${after}.` : 'Видео вернётся к началу и сразу запустится.',
+              detail: holdPause || manualHold ? 'Сейчас на экране зала остаётся кадр остановки. Паузы и настройки не изменятся.' : 'Паузы и настройки не изменятся.',
               confirmLabel: 'Начать заново',
               onConfirm: () => {
                 void run({ type: 'restart' });
@@ -98,8 +103,8 @@ export function SeekBar(): JSX.Element {
           onClick={() =>
             askConfirm({
               title: 'Сбросить позицию?',
-              message: holdPause ? 'Точка продолжения вернётся к началу.' : 'Видео вернётся к началу и останется остановленным.',
-              detail: holdPause ? 'Видео перейдёт к началу после «Продолжить». Паузы и настройки не изменятся.' : 'Паузы и настройки не изменятся.',
+              message: holdPause || manualHold ? 'Точка продолжения вернётся к началу.' : 'Видео вернётся к началу и останется остановленным.',
+              detail: holdPause || manualHold ? `Видео перейдёт к началу после ${after}. Паузы и настройки не изменятся.` : 'Паузы и настройки не изменятся.',
               confirmLabel: 'Сбросить позицию',
               onConfirm: () => {
                 void run({ type: 'resetPosition' });

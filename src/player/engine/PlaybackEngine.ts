@@ -79,6 +79,8 @@ const TICK_MS = 8;
 /** Частота телеметрии при движении и в покое. */
 const TELEMETRY_FAST_MS = 50;
 const TELEMETRY_SLOW_MS = 500;
+/** Ключ подготовки резервного элемента для ручной паузы (активной паузы нет). */
+const MANUAL_HOLD = 'manual-hold';
 
 export interface PlayerBridge {
   sendTelemetry(telemetry: PlayerTelemetry): void;
@@ -106,7 +108,8 @@ interface StandbyState {
 }
 
 interface ResumeState {
-  pauseId: string | null;
+  /** Пауза из списка (её идентификатор) либо MANUAL_HOLD для ручной паузы. */
+  key: string | null;
   /** Позиция, на которую подготовлен резервный элемент. */
   position: number | null;
   ready: boolean;
@@ -120,6 +123,8 @@ interface RestoreState {
   activePauseId: string | null;
   /** Точка продолжения, выбранная оператором во время паузы. */
   resumeTarget?: number | null;
+  /** Кадр, удерживаемый на экране зала при ручной паузе. */
+  holdFrameTime?: number | null;
 }
 
 interface CommandTraceEntry {
@@ -215,7 +220,7 @@ export class PlaybackEngine {
   private lookahead = DEFAULT_LOOKAHEAD;
 
   private standby: StandbyState = { targetId: null, ready: false, preparing: false, frameTime: null, promise: null, failedAt: 0 };
-  private resume: ResumeState = { pauseId: null, position: null, ready: false, frameTime: null };
+  private resume: ResumeState = { key: null, position: null, ready: false, frameTime: null };
   /**
    * Точка, с которой продолжится показ после «Продолжить»: оператор перемотал
    * её во время паузы в режиме удержания кадра. null — конец паузы.
@@ -289,6 +294,7 @@ export class PlaybackEngine {
         status: session.status,
         activePauseId: session.activePauseId,
         resumeTarget: session.resumeTarget ?? null,
+        holdFrameTime: session.holdFrameTime ?? null,
       });
     } else {
       this.status = 'idle';
@@ -328,7 +334,19 @@ export class PlaybackEngine {
         // Выбранная точка продолжения могла оказаться внутри изменившейся паузы,
         // а при выключенной настройке она больше не применяется.
         if (this.holdTarget !== null) this.holdTarget = this.holdMode ? this.resolveTarget(this.holdTarget, 'absolute') : null;
-        if (this.resume.pauseId !== now.id || this.resume.position !== this.resumeTargetFor(now)) this.startResumePrep();
+        if (this.resume.key !== now.id || this.resume.position !== this.resumeTargetFor(now)) this.startResumePrep();
+      }
+    }
+
+    // Ручная пауза с удержанием: список пауз мог измениться, а при выключенной
+    // настройке удержание больше не применяется — выбранная точка сразу
+    // показывается зрителям.
+    if (!this.activePause && this.status === 'paused' && this.holdTarget !== null) {
+      if (!this.holdMode) {
+        void this.seek(this.holdTarget, 'absolute', false);
+      } else {
+        this.holdTarget = this.resolveTarget(this.holdTarget, 'absolute');
+        if (this.resume.key !== MANUAL_HOLD || this.resume.position !== this.holdTarget) this.startResumePrep();
       }
     }
 
@@ -341,6 +359,7 @@ export class PlaybackEngine {
           status: this.sessionStatus(),
           activePauseId: this.activePause?.id ?? null,
           resumeTarget: this.holdTarget,
+          holdFrameTime: this.holdFrameTime,
         });
       } else {
         void this.unloadVideo();
@@ -559,6 +578,7 @@ export class PlaybackEngine {
         status: this.sessionStatus(),
         activePauseId: this.activePause?.id ?? null,
         resumeTarget: this.holdTarget,
+        holdFrameTime: this.holdFrameTime,
       };
       return this.loadVideoBody(this.videoPath, restore);
     });
@@ -573,6 +593,9 @@ export class PlaybackEngine {
     if (this.status === 'pauseActive' || this.status === 'pausing') {
       return { ok: false, error: 'Активна пауза — нажмите «Продолжить»' };
     }
+    // Ручная пауза с удержанием: зрители видят кадр остановки, поэтому сначала
+    // выполняется переход на выбранную точку.
+    if (this.holdTarget !== null) return this.playFromHold();
     this.busy++;
     try {
       this.setBlackout(false);
@@ -657,7 +680,7 @@ export class PlaybackEngine {
         await this.resumePrepPromise;
         if (stale()) return;
         const target = this.resumeTargetFor(cur);
-        let ok = this.resume.pauseId === p.id && this.resume.ready && this.resume.position === target;
+        let ok = this.resume.key === p.id && this.resume.ready && this.resume.position === target;
         let frameTime: number | null = ok ? this.resume.frameTime : null;
         // Пока идёт переход, фоновая подготовка не трогает резервный элемент.
         this.resumeBusy = true;
@@ -733,18 +756,22 @@ export class PlaybackEngine {
 
     const inPause = this.status === 'pauseActive' || this.status === 'pausing' || this.status === 'resuming';
     // Режим удержания: пауза не снимается, зрители продолжают видеть кадр
-    // остановки, а перемотка меняет только точку продолжения.
-    if (inPause && this.holdMode && !opts.leavePause && this.activePause) return this.holdSeekBody(time, intent);
+    // остановки, а перемотка меняет только точку продолжения. Ручная пауза
+    // удерживается так же, как пауза из списка; исключение — тест паузы, который
+    // должен показать переход сразу.
+    const listHold = inPause && this.holdMode && !opts.leavePause && this.activePause !== null;
+    const manualHold = this.status === 'paused' && this.holdMode && !opts.leavePause && this.test === null;
+    if (listHold || manualHold) return this.holdSeekBody(time, intent);
 
     const wasPlaying = this.status === 'playing';
     this.opToken++;
     this.resumeToken++;
     this.resumePrepWanted = false;
     this.holdTarget = null;
+    this.holdFrameTime = null;
     if (inPause) {
       void this.music.stopNow(0.12).catch(() => undefined);
       this.activePause = null;
-      this.holdFrameTime = null;
     }
 
     const target = this.resolveTarget(time, intent);
@@ -800,15 +827,103 @@ export class PlaybackEngine {
    * видеть кадр остановки, меняется только точка, с которой продолжится показ.
    */
   private async holdSeekBody(time: number, intent: SeekIntent): Promise<CommandResult> {
-    const p = this.activePause;
-    if (!p) return { ok: false, error: 'Нет активной паузы' };
     const target = this.resolveTarget(time, intent);
     if (this.status === 'resuming') this.cancelResume();
+    // При ручной паузе кадр, который видят зрители, запоминается в момент
+    // первого сдвига точки продолжения.
+    if (!this.activePause && this.holdFrameTime === null) {
+      const top = this.top;
+      this.holdFrameTime = top.frameCurrent ? top.frame.mediaTime : top.currentTime;
+    }
     this.holdTarget = target;
     this.reportedPosition = target;
+    this.recomputeNext();
     this.startResumePrep();
     this.emit();
     return { ok: true };
+  }
+
+  /**
+   * Запуск после ручной паузы с удержанием кадра: зрители до сих пор видят
+   * кадр остановки, поэтому сначала выполняется переход на выбранную точку
+   * (по возможности на уже подготовленном резервном элементе), и только затем
+   * начинается воспроизведение.
+   */
+  private async playFromHold(): Promise<CommandResult> {
+    const target = this.holdTarget;
+    const from = this.holdFrameTime ?? this.top.frame.mediaTime;
+    const stale = (): boolean => this.disposed || this.status !== 'paused' || this.holdTarget === null || this.activePause !== null;
+    this.busy++;
+    try {
+      // Дожидаемся фоновой подготовки резервного элемента, чтобы не искать
+      // кадр одновременно с ней.
+      this.resumePrepWanted = false;
+      await this.resumePrepPromise;
+      if (stale() || target === null) return { ok: false, error: 'Удержание кадра отменено' };
+      let ok = this.resume.key === MANUAL_HOLD && this.resume.ready && this.resume.position === target;
+      let frameTime: number | null = ok ? this.resume.frameTime : null;
+      // Пока идёт переход, фоновая подготовка не трогает резервный элемент.
+      this.resumeBusy = true;
+      try {
+        if (ok) {
+          this.swap();
+        } else {
+          const ft = await this.seekToResumePoint(this.idle, target, 6000);
+          if (stale()) return { ok: false, error: 'Удержание кадра отменено' };
+          if (ft !== null) {
+            this.resume.frameTime = ft;
+            this.swap();
+            ok = true;
+            frameTime = ft;
+          } else {
+            // Резервный элемент не справился — переходим на текущем.
+            const ft2 = await this.seekToResumePoint(this.top, target, 6000);
+            if (stale()) return { ok: false, error: 'Удержание кадра отменено' };
+            ok = ft2 !== null;
+            frameTime = ft2;
+          }
+        }
+      } finally {
+        this.resumeBusy = false;
+      }
+      this.lastResumeFrameTime = frameTime ?? this.top.frame.mediaTime;
+      this.holdTarget = null;
+      this.holdFrameTime = null;
+      this.resetStandby();
+      this.resetResume();
+      if (!ok) {
+        this.status = 'paused';
+        this.recomputeNext();
+        this.emit();
+        this.emitEvent({ type: 'warning', message: 'Не удалось перейти к выбранной точке — видео остановлено на паузе' });
+        return { ok: false, error: 'Не удалось перейти к выбранной точке' };
+      }
+      this.status = 'playing';
+      this.resetFrameHistory();
+      this.stopPending = false;
+      this.recomputeNext();
+      this.emit();
+      this.emitEvent({ type: 'holdResumed', from, to: target, frameTime: this.lastResumeFrameTime });
+      await this.prepareAudio();
+      try {
+        await this.playTop();
+      } catch (e) {
+        // Запуск мог быть прерван остановкой на паузе, начало которой совпало
+        // с точкой перехода, — тогда паузой занимается triggerPause.
+        if (!this.pauseRequested) throw e;
+      }
+      this.recomputeNext();
+      this.preloadNextMusic();
+      this.emit();
+      return { ok: true };
+    } catch (e) {
+      this.status = 'paused';
+      this.emit();
+      this.logError('playFromHold', e);
+      return { ok: false, error: playErrorText(e) };
+    } finally {
+      this.busy--;
+    }
   }
 
   private async activatePauseBody(p: PauseItem): Promise<CommandResult> {
@@ -913,11 +1028,17 @@ export class PlaybackEngine {
       this.applyVolume();
 
       const pause = restore.activePauseId ? (this.pauses.find((x) => x.id === restore.activePauseId) ?? null) : null;
+      // Ручная пауза с удержанием: на экране зала должен остаться кадр остановки,
+      // а выбранная оператором точка продолжения — лечь в резервный элемент.
+      const holdFrame =
+        !pause && this.holdMode && restore.status === 'paused' && restore.resumeTarget != null && restore.holdFrameTime != null ? restore.holdFrameTime : null;
       let position = this.duration > 0 ? clamp(restore.position, 0, this.duration) : Math.max(0, restore.position);
       if (pause) position = pause.start + FRAME_SEEK_EPS;
+      else if (holdFrame !== null) position = this.duration > 0 ? clamp(holdFrame, 0, this.duration) : Math.max(0, holdFrame);
       else if (restore.status === 'ended' && this.duration > 0) position = Math.max(0, this.duration - 0.001);
       const tolerance = Math.max(0.3, this.guardDur * 2);
-      await Promise.all([top.seekToFrame(position, 20000, tolerance, this.frameDur), this.idle.seek(position, 20000)]);
+      const idlePosition = holdFrame !== null && restore.resumeTarget != null ? restore.resumeTarget : position;
+      await Promise.all([top.seekToFrame(position, 20000, tolerance, this.frameDur), this.idle.seek(idlePosition, 20000)]);
       this.reportedPosition = top.currentTime;
       this.resetFrameHistory();
 
@@ -927,6 +1048,12 @@ export class PlaybackEngine {
         this.holdFrameTime = top.frame.mediaTime;
         if (this.holdMode && restore.resumeTarget != null) this.holdTarget = this.resolveTarget(restore.resumeTarget, 'absolute');
         this.startPauseMusic(pause);
+        this.startResumePrep();
+      } else if (holdFrame !== null && restore.resumeTarget != null) {
+        this.status = 'paused';
+        this.holdFrameTime = top.frame.mediaTime;
+        this.holdTarget = this.resolveTarget(restore.resumeTarget, 'absolute');
+        this.reportedPosition = this.holdTarget;
         this.startResumePrep();
       } else if (restore.status === 'playing') {
         // Сеанс сохранён во время воспроизведения — показ продолжается сам.
@@ -1301,7 +1428,7 @@ export class PlaybackEngine {
    * накапливаются: пока идёт переход, запоминается только последняя цель.
    */
   private startResumePrep(): void {
-    if (this.status !== 'pauseActive' && this.status !== 'pausing') return;
+    if (this.status !== 'pauseActive' && this.status !== 'pausing' && this.status !== 'paused') return;
     this.resumePrepWanted = true;
     if (this.resumePrepRunning) return;
     this.resumePrepRunning = true;
@@ -1314,16 +1441,26 @@ export class PlaybackEngine {
     while (this.resumePrepWanted && !this.disposed) {
       this.resumePrepWanted = false;
       const p = this.activePause;
+      // Ручная пауза с удержанием: активной паузы нет, точка продолжения выбрана.
+      const manual = (): boolean => !this.activePause && this.status === 'paused' && this.holdTarget !== null;
       // Во время остановки на паузе резервный элемент готовит точный кадр
       // начала паузы — подготовка продолжения ждёт конца остановки.
-      if (!p || this.status !== 'pauseActive') return;
+      if (p ? this.status !== 'pauseActive' : !manual()) return;
       // Идёт переход после «Продолжить» (возможно, уже отменённый).
       while (this.resumeBusy && !this.disposed) await new Promise<void>((resolve) => window.setTimeout(resolve, 15));
-      if (this.disposed || !this.activePause || this.activePause.id !== p.id) return;
-      const target = this.resumeTargetFor(p);
+      if (this.disposed) return;
+      if (p ? this.activePause?.id !== p.id : !manual()) return;
+      if (!p) {
+        // Резервный элемент мог остаться занят подготовкой кадра следующей паузы.
+        const st = this.standby;
+        if (st.preparing && st.promise) await st.promise;
+        if (this.disposed || !manual()) return;
+      }
+      const target = p ? this.resumeTargetFor(p) : this.holdTarget;
+      if (target === null) return;
       const token = this.opToken;
       const r = this.resume;
-      r.pauseId = p.id;
+      r.key = p ? p.id : MANUAL_HOLD;
       r.position = target;
       r.ready = false;
       r.frameTime = null;
@@ -1333,7 +1470,8 @@ export class PlaybackEngine {
       } catch (e) {
         this.logError('prepareResume', e);
       }
-      if (this.disposed || token !== this.opToken || this.activePause?.id !== p.id || this.resumeTargetFor(p) !== target) continue;
+      const outdated = p ? this.activePause?.id !== p.id || this.resumeTargetFor(p) !== target : !manual() || this.holdTarget !== target;
+      if (this.disposed || token !== this.opToken || outdated) continue;
       r.ready = ft !== null;
       r.frameTime = ft;
       this.emit();
@@ -1498,7 +1636,7 @@ export class PlaybackEngine {
   private currentPosition(): number {
     // Во время паузы в режиме удержания текущей считается точка продолжения,
     // выбранная оператором: зрители в этот момент видят кадр остановки.
-    if (this.holdTarget !== null && this.activePause) return this.holdTarget;
+    if (this.holdTarget !== null) return this.holdTarget;
     if (this.videoPath && this.top.el.readyState >= HTMLMediaElement.HAVE_METADATA) {
       const t = this.top.currentTime;
       if (Number.isFinite(t)) return t;
@@ -1588,7 +1726,7 @@ export class PlaybackEngine {
   }
 
   private resetResume(): void {
-    this.resume = { pauseId: null, position: null, ready: false, frameTime: null };
+    this.resume = { key: null, position: null, ready: false, frameTime: null };
   }
 
   private resetFrameHistory(): void {

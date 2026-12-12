@@ -190,6 +190,9 @@ export const useStore = create<ControlState>()((set, get) => {
       case 'pauseResumed':
         log('success', `Продолжение: переход ${formatTimecode(e.from)} → ${formatTimecode(e.to)}`);
         break;
+      case 'holdResumed':
+        log('success', `Запуск: переход ${formatTimecode(e.from)} → ${formatTimecode(e.to)}`);
+        break;
       case 'resumeCancelled':
         log('warn', 'Продолжение отменено — пауза остаётся активной');
         break;
